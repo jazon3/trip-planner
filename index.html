@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>China Trip Planner</title>
+<meta name="description" content="Plan a Hong Kong, Shenzhen and Guangzhou trip day by day. Works offline.">
+<meta name="theme-color" content="#131518">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Trip Planner">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+@font-face{font-family:Barlow;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/barlow-400.woff2) format('woff2')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:500;font-display:swap;src:url(fonts/barlow-500.woff2) format('woff2')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/barlow-600.woff2) format('woff2')}
+@font-face{font-family:"Barlow Condensed";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/barlow-condensed-600.woff2) format('woff2')}
+@font-face{font-family:"Barlow Condensed";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/barlow-condensed-700.woff2) format('woff2')}
+/* VOICE: brisk, upbeat travel tool, like a rail departure board for three cities
+   IDEA: the Pearl River Delta rail line; each city is a coloured line, each activity a ticket stub
+   PICTURE: the working board itself: idea bank beside a day-by-day calendar
+   COLOUR/TYPE: white or night ground, black signage band; HK red, SZ blue, GZ orange, travel slate; Barlow Condensed + Barlow
+   LAYOUT: sticky bank column left, wrapping day cards right; one column under 860px */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111317);--panel:light-dark(#f2f3f5,#1a1d23);--line:light-dark(#dcdfe5,#2d323b);--ink:light-dark(#15171c,#eceef2);--mute:light-dark(#5b6270,#9aa1ad);--band:#131518;
+--hk:light-dark(#d1232c,#ff6b71);--sz:light-dark(#1a5fd2,#74a6ff);--gz:light-dark(#b4540a,#ffa552);--tr:light-dark(#596270,#a7afbb);
+--hk-t:light-dark(#fdeced,#3a1f22);--sz-t:light-dark(#e8effc,#1a2640);--gz-t:light-dark(#fdf0e4,#38271a);--tr-t:light-dark(#eef0f3,#252930)}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.c-hk{--c:var(--hk);--t:var(--hk-t)}.c-sz{--c:var(--sz);--t:var(--sz-t)}.c-gz{--c:var(--gz);--t:var(--gz-t)}.c-tr{--c:var(--tr);--t:var(--tr-t)}
+.btn{min-height:44px;padding:0 15px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-weight:600}.btn:hover{border-color:var(--ink)}.btn:disabled{opacity:.45;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--band);color:#f3f4f6;padding:calc(18px + env(safe-area-inset-top)) max(4vw,16px,env(safe-area-inset-right)) 18px max(4vw,16px,env(safe-area-inset-left))}
+.top-in{max-width:1400px;margin:0 auto;display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-end;justify-content:space-between}
+.top h1{font-size:clamp(30px,4.2vw,42px)}
+.route{display:flex;flex-wrap:wrap;align-items:center;row-gap:6px;margin-top:10px;font:600 16px/1 "Barlow Condensed",sans-serif}
+.route span{display:flex;align-items:center;gap:7px}
+.route span::before{content:"";width:13px;height:13px;border-radius:50%;border:3px solid var(--c);background:var(--band)}
+.route i{width:clamp(18px,4vw,44px);height:4px;margin:0 8px;border-radius:2px;background:linear-gradient(90deg,var(--a),var(--b))}
+.trip{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end}
+.trip label{display:grid;gap:4px;font-size:13px;color:#b8bec8}
+.trip input{min-height:44px;padding:6px 10px;border-radius:9px;border:1px solid #3b404a;background:#20242a;color:#f3f4f6;color-scheme:dark;font-size:16px}
+.meta{font-size:14px;color:#b8bec8;padding-bottom:11px}
+.inst{max-width:1400px;margin:14px auto 0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 12px;border-radius:12px;background:#22262c;font-size:15px;line-height:1.35}
+.inst[hidden]{display:none}
+.inst p{flex:1 1 260px;margin:0}
+.inst button{min-height:40px;border-radius:9px;border:1px solid #3b404a;background:#2c3139;color:#f3f4f6;padding:0 13px;font-weight:600}
+.inst .pri{background:#f3f4f6;color:#131518;border-color:#f3f4f6}
+.share-ic{display:inline-block;width:15px;height:15px;vertical-align:-2px}
+</style>
+<header class="top"><div class="top-in">
+  <div>
+    <h1>China trip planner</h1>
+    <div class="route" aria-hidden="true"><span class="c-hk">Hong Kong</span><i style="--a:var(--hk);--b:var(--sz)"></i><span class="c-sz">Shenzhen</span><i style="--a:var(--sz);--b:var(--gz)"></i><span class="c-gz">Guangzhou</span></div>
+  </div>
+  <div class="trip">
+    <label>Trip starts<input type="date" id="ds"></label>
+    <label>Trip ends<input type="date" id="de"></label>
+    <span class="meta" id="ndays"></span>
+    <span class="meta" id="sync" role="status">Saved on this device</span>
+  </div>
+</div>
+<div class="inst" id="inst" hidden></div>
+</header>
+
+<style>
+.wrap{max-width:1400px;margin:0 auto;padding:22px max(4vw,16px,env(safe-area-inset-right)) 150px max(4vw,16px,env(safe-area-inset-left));display:grid;grid-template-columns:360px minmax(0,1fr);gap:26px;align-items:start}
+.side{position:sticky;top:12px;max-height:calc(100vh - 24px);display:flex;flex-direction:column;gap:12px}
+.add{display:grid;gap:10px}.row{display:flex;gap:8px}
+#txt{flex:1;min-height:52px;padding:10px 12px;border:2px solid var(--ink);border-radius:11px;background:var(--bg);font-size:17px}
+.add .btn{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pills,.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.pill{min-height:44px;padding:0 13px;border-radius:999px;border:2px solid var(--c);background:transparent;font:600 17px/1 "Barlow Condensed",sans-serif}
+.pill[aria-checked=true]{background:var(--c);color:var(--bg)}
+.hint{margin:0;font-size:13px;color:var(--mute)}
+.bh{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-top:4px}.bh h2{font-size:28px}
+#q{width:48%;min-height:44px;padding:6px 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);font-size:16px}
+.tab{min-height:44px;padding:0 11px;border-radius:9px;border:1px solid var(--line);background:var(--bg);font:600 17px/1 "Barlow Condensed",sans-serif;display:inline-flex;align-items:center;gap:6px}
+.tab[class*=c-]::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c)}
+.tab b{font-weight:600;color:var(--mute)}
+.tab[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.tab[aria-pressed=true] b{color:inherit;opacity:.7}
+.bank{flex:1 1 auto;min-height:140px;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:12px;background:var(--panel)}
+.empty{padding:10px 8px;color:var(--mute);font-size:15px}.empty .btn{display:block;margin-top:12px;color:var(--ink)}.empty small{display:block;margin-top:8px;font-size:13px}
+.chip{flex:none;display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;padding:9px 10px;min-height:44px;border:0;border-left:4px solid var(--c);border-radius:8px;background:var(--t);font-size:15px;line-height:1.3;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.chip .tag{flex:none;font:700 13px/1 "Barlow Condensed",sans-serif;padding:4px 6px 3px;border-radius:4px;background:var(--c);color:var(--bg)}
+.chip .tx{display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}
+.chip .via{display:flex;gap:6px;align-items:baseline;font-size:14px;font-weight:600}
+.chip .via svg{flex:none;width:12px;height:12px;align-self:center;color:var(--c)}.via svg .w{fill:var(--t)}
+.chip .nt{font-size:14px;color:var(--mute);white-space:pre-line;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.chip.sel{outline:3px solid var(--ink);outline-offset:1px}
+.chip.src{opacity:.3}
+.chip.ins{box-shadow:0 -5px 0 -2px var(--ink)}
+.chip.new{animation:pop .7s ease-out}@keyframes pop{from{box-shadow:0 0 0 5px var(--c)}}
+.ghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;box-shadow:0 14px 30px rgba(0,0,0,.3)}
+.over{outline:2px dashed var(--ink);outline-offset:-3px}
+body.dragging,body.dragging *{cursor:grabbing!important}
+@media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}.side{position:static;max-height:none}.bank{max-height:50vh}}
+</style>
+<main class="wrap">
+  <aside class="side">
+    <form class="add" id="add" autocomplete="off">
+      <div class="row">
+        <input id="txt" maxlength="200" placeholder="e.g. Go hiking at Victoria Peak in Hong Kong" aria-label="New activity" enterkeyhint="done">
+        <button class="btn" type="submit">Add</button>
+      </div>
+      <div class="pills" id="pills" role="radiogroup" aria-label="City">
+        <button type="button" role="radio" class="pill c-hk" data-city="hk">Hong Kong</button>
+        <button type="button" role="radio" class="pill c-sz" data-city="sz">Shenzhen</button>
+        <button type="button" role="radio" class="pill c-gz" data-city="gz">Guangzhou</button>
+        <button type="button" role="radio" class="pill c-tr" data-city="tr">Travel</button>
+      </div>
+      <p class="hint" id="hint">Press Enter to add. The city is picked up from what you type, or tap one.</p>
+    </form>
+    <div class="bh"><h2>Idea bank</h2><input id="q" type="search" placeholder="Search ideas" aria-label="Search ideas"></div>
+    <div class="tabs" id="tabs"></div>
+    <div class="bank" id="bank" data-drop="bank" aria-label="Unscheduled ideas"></div>
+  </aside>
+
+<style>
+.ch{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+.ch h2{font-size:32px}.ch p{margin:4px 0 0;color:var(--mute);font-size:15px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.day{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.dh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.dh h3{font-size:25px;white-space:nowrap}.dh .dt{font-size:14px;color:var(--mute);white-space:nowrap}
+.dh .now{font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--ink);color:var(--bg)}
+.dots{margin-left:auto;display:flex;gap:4px;align-self:center}.dots i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.slot{display:flex;flex-direction:column;gap:6px;padding:8px 10px 10px;min-height:84px;border-top:1px dashed var(--line)}
+.dh+.slot{border-top:0}
+.sl{font:600 16px/1.2 "Barlow Condensed",sans-serif;color:var(--mute)}
+body.picking .slot{cursor:pointer;background:color-mix(in srgb,var(--ink) 4%,transparent)}
+body.picking .slot:hover{background:color-mix(in srgb,var(--ink) 9%,transparent)}
+body.picking .slot::after{content:"Place here";font-size:13px;color:var(--mute);border:1px dashed var(--mute);border-radius:8px;padding:8px;text-align:center}
+.keep{margin:26px 0 0;padding-top:16px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.keep p{flex:1 1 260px;margin:0;font-size:14px;color:var(--mute)}
+</style>
+  <section aria-label="Calendar">
+    <div class="ch">
+      <div><h2>Your days</h2><p id="sum"></p></div>
+      <div class="acts"><button type="button" class="btn" id="undo">Undo</button><button type="button" class="btn" id="copy">Copy itinerary</button></div>
+    </div>
+    <div class="days" id="days"></div>
+    <div class="keep">
+      <p>Your plan is saved on this device only. Save a backup file now and then, and use it to move your plan to another phone or computer.</p>
+      <button type="button" class="btn" id="backup">Save backup</button>
+      <button type="button" class="btn" id="restore">Restore backup</button>
+      <input type="file" id="file" hidden>
+    </div>
+  </section>
+</main>
+
+<style>
+.bar{position:fixed;z-index:40;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(800px,calc(100% - 20px));display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px;border-radius:14px;background:var(--band);color:#f3f4f6;box-shadow:0 12px 34px rgba(0,0,0,.32)}
+.bar[hidden],.cbox[hidden]{display:none}
+body.dragging .bar{opacity:0;pointer-events:none}
+.bar .msg{flex:1 1 240px;padding:0 4px;font-size:15px;line-height:1.35}.bar .msg span{color:#b8bec8;font-size:14px}
+.bar button,.bar select,.bar input{min-height:44px;border-radius:9px;border:1px solid #3b404a;background:#22262c;color:#f3f4f6;padding:0 13px;font-size:16px}
+.bar .msg .bv,.bar .msg .bn{display:block;margin-top:4px;color:#e4e7ec;font-size:14px}
+.bar .msg .bn{white-space:pre-line;max-height:5.8em;overflow:auto}
+.bar.sheet{display:block;max-height:calc(100vh - 24px - env(safe-area-inset-top));overflow:auto;padding:16px}
+.ef{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.ef h2{grid-column:1/-1;font-size:26px}
+.ef label{display:grid;gap:5px;font-size:14px;color:#b8bec8}.ef .full{grid-column:1/-1}
+.bar .ef input,.bar .ef select{width:100%}
+.ef textarea{min-height:110px;resize:vertical;border-radius:9px;border:1px solid #3b404a;background:#22262c;color:#f3f4f6;padding:10px 13px;font-size:16px;line-height:1.4}
+.ef ::placeholder{color:#8b929d}
+.ef .btns{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+.ef .kb{margin-right:auto;font-size:13px;color:#8b929d}
+@media(max-width:600px){.ef{grid-template-columns:minmax(0,1fr)}.ef .kb{display:none}}
+.bar .pri{background:#f3f4f6;color:#131518;border-color:#f3f4f6;font-weight:600}
+.toast{position:fixed;z-index:70;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translate(-50%,calc(-160% - env(safe-area-inset-top)));transition:transform .25s;display:flex;gap:12px;align-items:center;padding:10px 16px;border-radius:12px;background:var(--ink);color:var(--bg);font-size:15px;box-shadow:0 10px 28px rgba(0,0,0,.25);max-width:calc(100% - 24px)}
+.toast.on{transform:translate(-50%,0)}
+.toast button{border:0;background:none;color:inherit;font-weight:700;text-decoration:underline;min-height:32px;padding:0}
+.cbox{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:16px}
+.cin{background:var(--bg);border-radius:14px;padding:18px;width:min(640px,100%);display:grid;gap:10px}
+.cin textarea{width:100%;height:50vh;font:14px/1.45 ui-monospace,Menlo,monospace;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+</style>
+<div class="bar" id="bar" hidden></div>
+<div class="toast" id="toast" aria-live="polite"></div>
+<div class="cbox" id="cbox" hidden><div class="cin" role="dialog" aria-label="Itinerary text"><h2>Your itinerary</h2><p class="hint">Copying was blocked here, so select the text below and copy it into your notes or a message.</p><textarea id="ctext" readonly></textarea><button type="button" class="btn" id="cclose">Close</button></div></div>
+
+<script>
+{
+const SEED=null;
+const CITIES={hk:{name:'Hong Kong',tag:'HK'},sz:{name:'Shenzhen',tag:'SZ'},gz:{name:'Guangzhou',tag:'GZ'},tr:{name:'Travel',tag:'Travel'}};
+const CK=Object.keys(CITIES),SLOTS=[['am','Morning'],['pm','Afternoon'],['eve','Evening']],SK=SLOTS.map(s=>s[0]),SL=Object.fromEntries(SLOTS);
+const KEY='china-trip-planner-v1',UIKEY='china-trip-planner-ui',HINT='Press Enter to add. The city is picked up from what you type, or tap one.';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?new Date(+m[1],+m[2]-1,+m[3]):null};
+const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const NOW=new Date(),T0=new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
+const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-5);
+const fmt=(d,o)=>d.toLocaleDateString(undefined,o||{weekday:'short',month:'short',day:'numeric'});
+
+/* city detection from what you type */
+const WORDS={
+  hk:['hong ?kong','hk','victoria peak','the peak','peak tram','star ferry','victoria harbou?r','tsim sha tsui','tst','mong ?kok','yau ma tei','lantau','ngong ping','big buddha','tian tan','dragon.?s back','temple street','causeway bay','lan kwai fong','soho','stanley','repulse bay','kowloon','sai kung','lamma','cheung chau','wan chai','sheung wan','disneyland','ocean park','m\\+','tai o','mid-?levels','lion rock','nathan road','canton road'],
+  sz:['shen ?zhen','sz','futian','nanshan','luohu','shekou','huaqiangbei','oct loft','oct harbou?r','window of the world','dafen','lianhuashan','lotus hill','shenzhen bay','dameisha','xiaomeisha','splendid china','talent park','ping an','nantou','wutong'],
+  gz:['guang ?zhou','gz','canton','shamian','chen clan','beijing road','baiyun','pearl river','yuexiu','shangxiajiu','tianhe','haizhu','huacheng','zhujiang new town','sacred heart','yongqingfang','panyu','liwan','xiguan']
+};
+const RX=Object.fromEntries(Object.entries(WORDS).map(([k,w])=>[k,new RegExp(`(^|[^a-z])(${w.join('|')})(?![a-z])`,'i')]));
+const TRX=/(^|[^a-z])(train|flight|fly|flying|airport|border|checkpoint|high-?speed|hsr|xrl|coach|check[- ]?(in|out))(?![a-z])/i;
+function detect(t){
+  if(/canton road|nathan road/i.test(t)&&!TRX.test(t))return'hk';
+  const hits=Object.keys(RX).filter(k=>RX[k].test(t));
+  if(hits.length>1||TRX.test(t))return'tr';
+  return hits[0]||null}
+
+const STARTERS=[
+  ['Ride the Peak Tram up to Victoria Peak','hk'],['Hike the Dragon’s Back trail','hk'],['Star Ferry across Victoria Harbour','hk'],
+  ['Big Buddha and the Ngong Ping 360 cable car on Lantau','hk'],['Temple Street Night Market','hk'],
+  ['Browse the Huaqiangbei electronics markets','sz'],['Dafen Oil Painting Village','sz'],['OCT Loft creative park','sz'],['Sunset walk at Shenzhen Bay Park','sz'],
+  ['Canton Tower lit up at night','gz'],['Wander Shamian Island','gz'],['Chen Clan Ancestral Hall','gz'],['Pearl River evening cruise','gz'],['Morning tea (yum cha) at a Cantonese teahouse','gz'],
+  ['High-speed train: Hong Kong West Kowloon → Shenzhen Futian','tr'],['High-speed train: Shenzhen → Guangzhou South','tr']];
+
+let state={v:1,start:ymd(T0),end:ymd(addDays(T0,6)),items:[]};
+let hist=[],sel=null,editing=false,filter='all',query='',city='hk',manual=false,readOnly=false,fresh=null,pendingRemote=null;
+let drag=null,justDragged=0,raf=0,lastClick={};
+const bank=$('#bank'),days=$('#days'),bar=$('#bar'),toastEl=$('#toast');
+
+const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
+const via=i=>[i.line,i.time].filter(Boolean).join(' \u00b7 ');
+const TRAIN='<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y=".5" width="8" height="8.6" rx="2" fill="currentColor"/><rect class="w" x="3.3" y="2" width="5.4" height="2.6" rx=".6"/><circle class="w" cx="4.1" cy="7" r=".8"/><circle class="w" cx="7.9" cy="7" r=".8"/><path d="M3.6 9.6 2.6 11.5M8.4 9.6l1 1.9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>';
+function clean(d){
+  if(!d||typeof d!=='object')return null;
+  const start=parse(d.start)?d.start:ymd(T0);let end=parse(d.end)?d.end:start;
+  if(parse(end)<parse(start))end=start;
+  const seen=new Set(),items=[];
+  for(const i of Array.isArray(d.items)?d.items:[]){
+    if(!i||typeof i.text!=='string'||!i.text.trim())continue;
+    let id=typeof i.id==='string'&&/^[\w-]{1,40}$/.test(i.id)?i.id:uid();if(seen.has(id))id=uid();seen.add(id);
+    const ok=Number.isInteger(i.day)&&i.day>=0&&i.day<30&&SK.includes(i.slot);
+    items.push({id,text:i.text.slice(0,200),city:CK.includes(i.city)?i.city:'tr',day:ok?i.day:null,slot:ok?i.slot:null,line:str(i.line,120),time:str(i.time,40),note:str(i.note,1000)});
+    if(items.length>=500)break}
+  return{v:1,start,end,items}}
+function nDays(){const a=parse(state.start),b=parse(state.end);
+  const n=Math.round((Date.UTC(b.getFullYear(),b.getMonth(),b.getDate())-Date.UTC(a.getFullYear(),a.getMonth(),a.getDate()))/864e5)+1;
+  return Math.max(1,Math.min(30,n))}
+const byId=id=>state.items.find(i=>i.id===id);
+
+/* rendering */
+function chip(i){const c=CITIES[i.city],v=via(i);
+  return`<button type="button" class="chip c-${i.city}${sel===i.id?' sel':''}${fresh===i.id?' new':''}" data-id="${esc(i.id)}" aria-pressed="${sel===i.id}"><span class="tag">${c.tag}</span><span class="tx"><span>${esc(i.text)}</span>${v?`<span class="via">${TRAIN}<span>${esc(v)}</span></span>`:''}${i.note?`<span class="nt">${esc(i.note)}</span>`:''}</span></button>`}
+function render(){
+  const f=document.activeElement;
+  const key=f&&f!==document.body?(f.id?'#'+CSS.escape(f.id):f.dataset.id?`[data-id="${CSS.escape(f.dataset.id)}"]`:f.dataset.drop?`[data-drop="${CSS.escape(f.dataset.drop)}"]`:f.dataset.f?`[data-f="${f.dataset.f}"]`:null):null;
+  renderTop();renderPills();renderBank();renderDays();if(!editing)renderBar();
+  if(key){const el=document.querySelector(key);if(el&&el!==document.activeElement)el.focus({preventScroll:true})}
+  fresh=null}
+function renderTop(){
+  const n=nDays(),ds=$('#ds'),de=$('#de');
+  if(document.activeElement!==ds)ds.value=state.start;if(document.activeElement!==de)de.value=state.end;de.min=state.start;
+  $('#ndays').textContent=`${n} day${n>1?'s':''}`;
+  const all=state.items.length,sch=state.items.filter(i=>i.day!==null).length;
+  $('#sum').textContent=(all?`${sch} of ${all} idea${all>1?'s':''} scheduled · `:'')+'Drag an idea onto a time slot, or tap it and then tap a slot. Double-tap an idea to add transit and notes.';
+  $('#undo').disabled=!hist.length}
+function renderPills(){for(const b of document.querySelectorAll('.pill'))b.setAttribute('aria-checked',String(b.dataset.city===city))}
+function renderBank(){
+  const pool=state.items.filter(i=>i.day===null),q=query.trim().toLowerCase();
+  $('#tabs').innerHTML=['all',...CK].map(k=>`<button type="button" class="tab${k==='all'?'':' c-'+k}" data-f="${k}" aria-pressed="${filter===k}">${k==='all'?'All':CITIES[k].tag} <b>${pool.filter(i=>k==='all'||i.city===k).length}</b></button>`).join('');
+  const list=pool.filter(i=>(filter==='all'||i.city===filter)&&(!q||`${i.text} ${i.line} ${i.time} ${i.note}`.toLowerCase().includes(q)));
+  if(list.length){bank.innerHTML=list.map(chip).join('');return}
+  bank.innerHTML=!state.items.length
+    ?`<div class="empty">Your idea bank is empty. Type an activity above and press Enter, or load a saved plan with <b>Restore backup</b> at the bottom of the page.<button type="button" class="btn" id="starter">Add ${STARTERS.length} starter ideas</button><small>Well-known sights across the three cities plus the train hops between them, to get you going. Delete any you don’t want.</small></div>`
+    :!pool.length?'<div class="empty">Everything is on the calendar. Drag an activity back here to unschedule it.</div>'
+    :'<div class="empty">No ideas match this filter or search.</div>'}
+function renderDays(){
+  const n=nDays(),a=parse(state.start);let h='';
+  for(let d=0;d<n;d++){
+    const dt=addDays(a,d),its=state.items.filter(i=>i.day===d),cs=CK.filter(k=>its.some(i=>i.city===k));
+    h+=`<article class="day"><header class="dh"><h3>Day ${d+1}</h3><span class="dt">${esc(fmt(dt))}</span>${+dt===+T0?'<span class="now">Today</span>':''}<span class="dots">${cs.map(k=>`<i class="c-${k}" title="${CITIES[k].name}"></i>`).join('')}</span></header>`;
+    for(const[k,l]of SLOTS)h+=`<div class="slot" data-drop="${d}:${k}"${sel?` role="button" tabindex="0" aria-label="Place on day ${d+1}, ${l.toLowerCase()}"`:''}><span class="sl">${l}</span>${its.filter(i=>i.slot===k).map(chip).join('')}</div>`;
+    h+='</article>'}
+  days.innerHTML=h}
+function renderBar(){
+  const it=sel&&byId(sel);
+  document.body.classList.toggle('picking',!!it&&!editing);
+  bar.classList.toggle('sheet',!!it&&editing);
+  if(!it){bar.hidden=true;bar.innerHTML='';editing=false;return}
+  bar.hidden=false;
+  if(editing){
+    bar.innerHTML=`<form class="ef" id="ef"><h2>Edit idea</h2>
+<label class="full">Activity<input id="et" maxlength="200" value="${esc(it.text)}"></label>
+<label>City<select id="ec">${CK.map(k=>`<option value="${k}"${k===it.city?' selected':''}>${CITIES[k].name}</option>`).join('')}</select></label>
+<label>Travel time<input id="eti" maxlength="40" placeholder="e.g. 35 min" value="${esc(it.time)}"></label>
+<label class="full">Transit line(s)<input id="el" maxlength="120" placeholder="e.g. MTR Island Line to Central, then the Peak Tram" value="${esc(it.line)}"></label>
+<label class="full">Notes<textarea id="en" maxlength="1000" placeholder="Station exit, tickets, opening hours, what to eat\u2026">${esc(it.note)}</textarea></label>
+<div class="btns"><span class="kb">Ctrl+Enter saves</span><button type="button" data-a="cancel">Cancel</button><button class="pri">Save</button></div></form>`;
+    const f=$(it.line?(it.note?'#et':'#en'):'#el');f.focus({preventScroll:true});return}
+  const where=it.day===null?'In the idea bank':`Day ${it.day+1}, ${SL[it.slot].toLowerCase()}`,v=via(it);
+  bar.innerHTML=`<div class="msg"><b>${esc(it.text)}</b><br><span>${where} \u00b7 tap a time slot to put it there</span>${v?`<span class="bv">Transit: ${esc(v)}</span>`:''}${it.note?`<span class="bn">${esc(it.note)}</span>`:''}</div>`+
+    `<button type="button" data-a="edit">${it.line||it.time||it.note?'Edit & notes':'Add notes'}</button><button type="button" data-a="dup">Duplicate</button>${it.day!==null?'<button type="button" data-a="bank">To bank</button>':''}<button type="button" data-a="del">Delete</button>`+
+    '<button type="button" class="pri" data-a="close">Done</button>'}
+function editDirty(){const it=byId(sel);if(!it||!$('#et'))return false;
+  return $('#et').value.trim()!==it.text||$('#ec').value!==it.city||$('#el').value.trim()!==it.line||$('#eti').value.trim()!==it.time||$('#en').value.trim()!==it.note}
+
+/* changes */
+function mutate(fn){hist.push(JSON.stringify(state));if(hist.length>80)hist.shift();fn();commit()}
+function commit(){render();saveLocal()}
+function undo(){if(!hist.length){toast('Nothing to undo');return}
+  state=JSON.parse(hist.pop());if(sel&&!byId(sel)){sel=null;editing=false}commit();toast('Undone')}
+function newItem(text,c){return{id:uid(),text:text.slice(0,200),city:c,day:null,slot:null,line:'',time:'',note:''}}
+function moveItem(id,day,slot,before){
+  const items=state.items.slice(),ix=items.findIndex(i=>i.id===id);if(ix<0)return false;
+  const it={...items[ix],day,slot};items.splice(ix,1);
+  const at=before?items.findIndex(i=>i.id===before):-1;at<0?items.push(it):items.splice(at,0,it);
+  if(JSON.stringify(items)===JSON.stringify(state.items))return false;
+  mutate(()=>{state.items=items});return true}
+function delSel(){const it=byId(sel);if(!it)return;sel=null;editing=false;mutate(()=>{state.items=state.items.filter(i=>i.id!==it.id)});toast('Deleted',true)}
+function setDates(s,e){
+  if(s===state.start&&e===state.end){renderTop();return}
+  let moved=0;
+  mutate(()=>{state.start=s;state.end=e;const n=nDays();for(const i of state.items)if(i.day!==null&&i.day>=n){i.day=null;i.slot=null;moved++}});
+  if(moved)toast(`${moved} activit${moved>1?'ies':'y'} moved back to the idea bank`,true)}
+function toast(m,u){toastEl.innerHTML=`<span>${esc(m)}</span>${u?'<button type="button" data-undo>Undo</button>':''}`;toastEl.classList.add('on');clearTimeout(toastEl._t);toastEl._t=setTimeout(()=>toastEl.classList.remove('on'),u?6000:2600)}
+function itinerary(){
+  const n=nDays(),a=parse(state.start);
+  const one=(i,p)=>{const o=[`${p}\u2022 ${i.text} (${CITIES[i.city].name})`],v=via(i);if(v)o.push(`${p}  Transit: ${v}`);if(i.note)o.push(`${p}  Notes: ${i.note.replace(/\s*\n+\s*/g,' / ')}`);return o};
+  const L=[`China trip \u00b7 ${fmt(a,{month:'long',day:'numeric'})} \u2013 ${fmt(addDays(a,n-1),{month:'long',day:'numeric',year:'numeric'})}`];
+  for(let d=0;d<n;d++){
+    L.push('',`Day ${d+1} \u00b7 ${fmt(addDays(a,d),{weekday:'long',month:'long',day:'numeric'})}`);let any=false;
+    for(const[k,l]of SLOTS){const s=state.items.filter(i=>i.day===d&&i.slot===k);if(s.length){any=true;L.push(`  ${l}`);for(const i of s)L.push(...one(i,'    '))}}
+    if(!any)L.push('  Nothing planned yet')}
+  const pool=state.items.filter(i=>i.day===null);
+  if(pool.length){L.push('','Ideas not yet scheduled');for(const i of pool)L.push(...one(i,'  '))}
+  return L.join('\n')}
+
+/* saving: on this device, plus backup files you can keep or move */
+let saveFailed=false;
+function setSync(t){$('#sync').textContent=t}
+function saveLocal(){
+  try{localStorage.setItem(KEY,JSON.stringify(state));if(saveFailed){saveFailed=false;setSync('Saved on this device')}}
+  catch(_){saveFailed=true;setSync('Couldn’t save on this device');toast('Couldn’t save: this device’s storage is full or blocked. Save a backup file.')}}
+function loadLocal(){
+  let raw=null;try{raw=localStorage.getItem(KEY)}catch(_){setSync('Storage is blocked here, so changes won’t be kept')}
+  if(raw){try{const d=clean(JSON.parse(raw));if(d){state=d;return}}catch(_){}}
+  const s=clean(SEED);if(s){state=s;if(raw===null)saveLocal()}}
+function apply(d){state=d;if(sel&&!byId(sel)){sel=null;editing=false}render()}
+addEventListener('storage',e=>{
+  if(e.key!==KEY||!e.newValue)return;
+  let d=null;try{d=clean(JSON.parse(e.newValue))}catch(_){}
+  if(!d||JSON.stringify(d)===JSON.stringify(state))return;
+  if(drag&&drag.on)pendingRemote=d;else apply(d)});
+async function backup(){
+  const name=`china-trip-plan-${ymd(new Date())}.json`;
+  const text=JSON.stringify({app:'china-trip-planner',saved:new Date().toISOString(),plan:state},null,1);
+  const file=new File([text],name,{type:'application/json'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){
+    await navigator.share({files:[file],title:'Trip plan backup'});toast('Backup shared. Keep it somewhere safe, like Files or Drive.');return}}
+  catch(e){if(e&&e.name==='AbortError')return}
+  const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);toast('Backup saved to your downloads')}
+async function restore(f){
+  let d=null;
+  try{const o=JSON.parse(await f.text()),p=o&&typeof o==='object'&&o.plan&&typeof o.plan==='object'?o.plan:o;
+    if(p&&typeof p==='object'&&Array.isArray(p.items)&&typeof p.start==='string')d=clean(p)}catch(_){}
+  if(!d){toast('That file isn’t a trip plan backup');return}
+  const a=state.items.length,b=d.items.length;
+  if(!confirm(`Replace your current plan (${a} idea${a===1?'':'s'}) with the backup (${b} idea${b===1?'':'s'})? You can undo this.`))return;
+  sel=null;editing=false;mutate(()=>{state=d});toast(`Restored ${b} idea${b===1?'':'s'}`,true)}
+
+/* drag and drop: mouse drags right away, touch after a short press */
+function clearMarks(){for(const el of document.querySelectorAll('.over,.ins'))el.classList.remove('over','ins')}
+function startDrag(){
+  if(!drag||drag.on)return;
+  if(!drag.el.isConnected){drag=null;return}
+  drag.on=true;drag.cx=drag.cx??drag.x;drag.cy=drag.cy??drag.y;
+  const g=drag.el.cloneNode(true);g.classList.remove('sel','new');g.classList.add('ghost');g.style.width=drag.w+'px';
+  document.body.appendChild(g);drag.g=g;drag.el.classList.add('src');document.body.classList.add('dragging');
+  moveGhost();hover();raf=requestAnimationFrame(loop);
+  if(drag.touch&&navigator.vibrate)try{navigator.vibrate(12)}catch(_){}}
+function moveGhost(){drag.g.style.transform=`translate(${drag.cx-drag.ox}px,${drag.cy-drag.oy}px) rotate(-2deg)`}
+function hover(){
+  clearMarks();drag.z=null;drag.before=null;
+  const el=document.elementFromPoint(drag.cx,drag.cy),z=el&&el.closest('[data-drop]');if(!z)return;
+  drag.z=z;z.classList.add('over');
+  for(const c of z.querySelectorAll('.chip')){if(c===drag.el)continue;const r=c.getBoundingClientRect();if(drag.cy<r.top+r.height/2){drag.before=c.dataset.id;c.classList.add('ins');break}}}
+function loop(){
+  if(!drag||!drag.on)return;
+  const y=drag.cy,h=innerHeight,m=64;let v=0;
+  if(y<m)v=-Math.ceil((m-y)/4);else if(y>h-m)v=Math.ceil((y-h+m)/4);
+  if(v){const b=scrollY;scrollBy(0,v);if(scrollY!==b)hover()}
+  const r=bank.getBoundingClientRect();
+  if(drag.cx>=r.left&&drag.cx<=r.right&&bank.scrollHeight>bank.clientHeight){let bv=0;if(y<r.top+40&&y>r.top-12)bv=-8;else if(y>r.bottom-40&&y<r.bottom+12)bv=8;if(bv){bank.scrollTop+=bv;hover()}}
+  raf=requestAnimationFrame(loop)}
+function endDrag(drop){
+  if(!drag)return;const d=drag;drag=null;clearTimeout(d.t);if(!d.on)return;
+  cancelAnimationFrame(raf);d.g.remove();d.el.classList.remove('src');document.body.classList.remove('dragging');clearMarks();justDragged=Date.now();
+  const pr=pendingRemote;pendingRemote=null;let changed=false;
+  if(drop&&d.z){const v=d.z.dataset.drop;
+    if(v==='bank')changed=moveItem(d.id,null,null,d.before);
+    else{const[dd,k]=v.split(':');changed=moveItem(d.id,+dd,k,d.before)}}
+  if(!changed&&pr)apply(pr)}
+function begin(c,x,y,touch){const r=c.getBoundingClientRect();drag={id:c.dataset.id,el:c,x,y,ox:x-r.left,oy:y-r.top,w:r.width,touch,on:false}}
+
+document.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch'||e.button!==0)return;
+  const c=e.target.closest('.chip');if(!c||c.classList.contains('ghost'))return;begin(c,e.clientX,e.clientY,false)});
+addEventListener('pointermove',e=>{
+  if(!drag||drag.touch)return;
+  if(!drag.on){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;drag.cx=e.clientX;drag.cy=e.clientY;startDrag();return}
+  drag.cx=e.clientX;drag.cy=e.clientY;moveGhost();hover()});
+addEventListener('pointerup',()=>{if(drag&&!drag.touch)endDrag(true)});
+addEventListener('blur',()=>endDrag(false));
+document.addEventListener('touchstart',e=>{
+  if(e.touches.length>1){if(drag)endDrag(false);return}
+  const c=e.target.closest('.chip');if(!c)return;const t=e.touches[0];
+  begin(c,t.clientX,t.clientY,true);drag.t=setTimeout(startDrag,300)},{passive:true});
+document.addEventListener('touchmove',e=>{
+  if(!drag||!drag.touch)return;const t=e.touches[0];
+  if(!drag.on){if(Math.hypot(t.clientX-drag.x,t.clientY-drag.y)>10){clearTimeout(drag.t);drag=null}return}
+  e.preventDefault();drag.cx=t.clientX;drag.cy=t.clientY;moveGhost();hover()},{passive:false});
+document.addEventListener('touchend',e=>{if(!drag||!drag.touch)return;if(drag.on){e.preventDefault();endDrag(true)}else{clearTimeout(drag.t);drag=null}});
+document.addEventListener('touchcancel',()=>{if(drag&&drag.touch)endDrag(false)});
+document.addEventListener('contextmenu',e=>{if(e.target.closest('.chip'))e.preventDefault()});
+
+/* taps, clicks and keys */
+document.addEventListener('click',e=>{
+  if(Date.now()-justDragged<150)return;
+  if(e.target.closest('#bar,#toast,#cbox,#inst'))return;
+  const c=e.target.closest('.chip');
+  if(c){const id=c.dataset.id,t=Date.now();
+    if(lastClick.id===id&&t-lastClick.t<400){lastClick={};sel=id;editing=false;render();editing=true;document.body.classList.remove('picking');renderBar();return}
+    lastClick={id,t};sel=sel===id?null:id;editing=false;render();return}
+  const s=e.target.closest('.slot');
+  if(s&&sel&&byId(sel)){const[d,k]=s.dataset.drop.split(':'),id=sel;sel=null;if(!moveItem(id,+d,k,null))render();toast(`Placed on day ${+d+1}, ${SL[k].toLowerCase()}`)}});
+document.addEventListener('keydown',e=>{
+  const tag=document.activeElement&&document.activeElement.tagName,inField=/^(INPUT|TEXTAREA|SELECT)$/.test(tag);
+  if(e.key==='Escape'){
+    if(drag){endDrag(false);return}
+    if(!$('#cbox').hidden){$('#cbox').hidden=true;return}
+    if(editing){if(editDirty()){toast('Press Save or Cancel to close');return}editing=false;renderBar();return}
+    if(sel){sel=null;render()}return}
+  if(inField)return;
+  if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'){e.preventDefault();undo();return}
+  if(sel&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();delSel();return}
+  if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('slot')){e.preventDefault();e.target.click()}});
+
+$('#add').addEventListener('submit',e=>{
+  e.preventDefault();const t=$('#txt'),v=t.value.trim();if(!v)return;
+  const c=manual?city:(detect(v)||city);city=c;manual=false;
+  if(filter!=='all'&&filter!==c)filter='all';
+  if(query&&!v.toLowerCase().includes(query.trim().toLowerCase())){query='';$('#q').value=''}
+  const it=newItem(v,c);fresh=it.id;mutate(()=>state.items.push(it));
+  t.value='';$('#hint').textContent=HINT;t.focus()});
+$('#txt').addEventListener('input',e=>{
+  if(manual)return;const c=detect(e.target.value);
+  if(c&&c!==city){city=c;renderPills()}
+  $('#hint').textContent=c?`Tagged ${CITIES[c].name} from what you typed. Tap a city to change it.`:HINT});
+$('#pills').addEventListener('click',e=>{const b=e.target.closest('.pill');if(!b)return;city=b.dataset.city;manual=true;renderPills();$('#hint').textContent=`New ideas go under ${CITIES[city].name} until you press Enter.`});
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('.tab');if(!b)return;filter=b.dataset.f;render()});
+$('#q').addEventListener('input',e=>{query=e.target.value;renderBank()});
+bank.addEventListener('click',e=>{if(!e.target.closest('#starter'))return;
+  mutate(()=>{for(const[t,c]of STARTERS)state.items.push(newItem(t,c))});toast(`Added ${STARTERS.length} starter ideas`,true)});
+$('#ds').addEventListener('change',e=>{const s=parse(e.target.value);if(!s){renderTop();return}const n=nDays();setDates(ymd(s),ymd(addDays(s,n-1)))});
+$('#de').addEventListener('change',e=>{
+  let en=parse(e.target.value);const s=parse(state.start);if(!en){renderTop();return}
+  if(en<s)en=s;const max=addDays(s,29);if(en>max){en=max;toast('Trips are capped at 30 days')}
+  setDates(state.start,ymd(en))});
+$('#undo').addEventListener('click',undo);
+$('#copy').addEventListener('click',async()=>{
+  const t=itinerary();
+  try{await navigator.clipboard.writeText(t);toast('Itinerary copied — paste it into notes or a message')}
+  catch(_){$('#ctext').value=t;$('#cbox').hidden=false;$('#ctext').focus();$('#ctext').select()}});
+$('#cclose').addEventListener('click',()=>{$('#cbox').hidden=true});
+$('#backup').addEventListener('click',backup);
+$('#restore').addEventListener('click',()=>{$('#file').value='';$('#file').click()});
+$('#file').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f)restore(f)});
+toastEl.addEventListener('click',e=>{if(e.target.closest('[data-undo]')){toastEl.classList.remove('on');undo()}});
+bar.addEventListener('click',e=>{
+  const a=e.target.closest('[data-a]');if(!a)return;const act=a.dataset.a,it=byId(sel);
+  if(act==='close'||!it){sel=null;editing=false;render();return}
+  if(act==='edit'){editing=true;document.body.classList.remove('picking');renderBar()}
+  else if(act==='cancel'){editing=false;renderBar()}
+  else if(act==='dup'){const cp={...newItem(it.text,it.city),line:it.line,time:it.time,note:it.note};fresh=cp.id;mutate(()=>{state.items.splice(state.items.findIndex(i=>i.id===it.id)+1,0,cp)});toast('Copy added to the idea bank')}
+  else if(act==='bank'){moveItem(it.id,null,null,null);toast('Moved back to the idea bank')}
+  else if(act==='del')delSel()});
+bar.addEventListener('submit',e=>{
+  e.preventDefault();const it=byId(sel);if(!it)return;
+  const val=id=>$(id).value.trim(),t=val('#et');if(!t){$('#et').focus();return}
+  const nx={text:t.slice(0,200),city:CK.includes($('#ec').value)?$('#ec').value:it.city,line:val('#el').slice(0,120),time:val('#eti').slice(0,40),note:val('#en').slice(0,1000)};
+  editing=false;
+  if(Object.keys(nx).some(k=>nx[k]!==it[k])){mutate(()=>Object.assign(it,nx));toast('Saved')}else render()});
+bar.addEventListener('keydown',e=>{if(editing&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();$('#ef').requestSubmit()}});
+
+/* install: offline support and the "add to home screen" prompt */
+const inst=$('#inst');
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const ui=(()=>{try{return JSON.parse(localStorage.getItem(UIKEY)||'{}')||{}}catch(_){return{}}})();
+const uiSave=()=>{try{localStorage.setItem(UIKEY,JSON.stringify(ui))}catch(_){}};
+const SHARE='<svg class="share-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v9M5 4l3-3 3 3M3.5 7H3v8h10V7h-.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+let deferred=null;
+function showInstall(html){if(standalone()||ui.hideInstall)return;inst.innerHTML=html+'<button type="button" data-i="hide">Not now</button>';inst.hidden=false}
+inst.addEventListener('click',async e=>{const b=e.target.closest('[data-i]');if(!b)return;
+  if(b.dataset.i==='hide'){inst.hidden=true;ui.hideInstall=true;uiSave();return}
+  if(b.dataset.i==='go'&&deferred){deferred.prompt();try{const r=await deferred.userChoice;if(r&&r.outcome==='accepted')inst.hidden=true}catch(_){}deferred=null}});
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;
+  showInstall('<p><b>Install this app</b> to open it from your home screen and use it offline.</p><button type="button" class="pri" data-i="go">Install</button>')});
+addEventListener('appinstalled',()=>{inst.hidden=true;deferred=null});
+const iOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(iOS&&!standalone())showInstall(`<p><b>Install this app:</b> tap ${SHARE} Share, then <b>Add to Home Screen</b>. Do it before you make changes, because the home screen app keeps its own copy of your plan.</p>`);
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persisted().then(p=>p||navigator.storage.persist()).catch(()=>{});
+
+loadLocal();render();
+}
+</script>
+</body>
+</html>

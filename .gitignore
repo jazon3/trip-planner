@@ -1,0 +1,5 @@
+__pycache__/
+*.zip
+seed.json
+*.plan.json
+china-trip-plan*.json
