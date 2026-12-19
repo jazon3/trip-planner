@@ -1,26 +1,31 @@
-# China Trip Planner
+# Trip Planner
 
-An offline-capable web app (PWA) for planning a Hong Kong, Shenzhen and Guangzhou trip day by day.
-It has the same features as the original planner: idea bank, city tagging, drag or tap to schedule,
-transit and notes, undo, and copy itinerary. It also adds backup and restore files.
+A calm day and trip planner that works offline and installs on a phone's home screen.
+Live at **https://jazon3.github.io/trip-planner/**.
 
-## Put it on your phone
+- **Day:** morning, afternoon and evening plans; tap the circle to stamp something done; an Up next card with directions on today.
+- **Calendar:** any month, with trips shaded and coloured dots for what's planned.
+- **Money:** shared spending for two people in RMB or HK dollars, shown in RMB and US dollars, with your own categories and a running "who owes whom".
+- **Journal:** a few lines and photos for each day, from either of you.
+- **More (⋯):** save or restore a backup file, copy a trip's plan as text, and add or change trips.
 
-1. Host this folder on any HTTPS static host (GitHub Pages, Netlify, Cloudflare Pages).
-2. Open the link on your phone **with an internet connection** the first time.
-   - **iPhone:** open it in Safari, tap Share, then **Add to Home Screen**.
-   - **Android:** open it in Chrome, then tap **Install** (or ⋮ menu → **Add to Home screen / Install app**).
-3. Open it from the home screen and tap **Restore backup** at the bottom to load your plan file.
-4. After that it works with no connection.
+Everything is saved on the phone only (plans in local storage, photos in IndexedDB). Save a backup now and then.
 
-## Where your plan is kept
+## Updating an installed copy
 
-Only on that device, in the installed app's storage. Nothing is sent anywhere.
-Use **Save backup** now and then, and use **Restore backup** to move the plan to another device.
-On iPhone, the home screen app keeps its own copy, separate from Safari's.
+Open the app with internet. The new version downloads in the background; close the app fully and open it again.
+From this version on, the app also shows "The app was updated" with a Reload button when that happens.
+The first version's saved plan moves over automatically the first time the new version opens.
 
-## Files
+## Working on it
 
-- `index.html`, `sw.js`, `manifest.webmanifest`, `icons/`, `fonts/`: the app, ready to host
-- `src/`: templates and the build script (`python3 src/build.py` rebuilds `index.html` and `sw.js`)
-- Fonts: Barlow and Barlow Condensed, SIL Open Font License (see `fonts/OFL-*.txt`)
+The app's source is in `app/` (React, TypeScript, Vite, Tailwind). The files at the top of this repository are the built app that GitHub Pages serves.
+
+```bash
+cd app && pnpm install      # once
+python3 app/tools/build.py  # from the repository root: builds and replaces the served files
+```
+
+`app/tools/build.py` also writes `sw.js`, the offline worker, with a new version name whenever any file changes. That new name is what makes installed copies update.
+
+Fonts: Barlow and Barlow Condensed, SIL Open Font License (see `fonts/OFL-*.txt`).

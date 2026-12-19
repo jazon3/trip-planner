@@ -1,0 +1,612 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
+import { type Data, type Item, type Exp, type Entry, type Trip, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, readBackup, allPhotoKeys, delPhoto } from './store'
+
+/* ---------- words and numbers ---------- */
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const short = (s: string) => { const d = pd(s); return `${WD[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}` }
+const long = (s: string) => { const d = pd(s); return `${WDL[d.getDay()]} ${d.getDate()} ${MONL[d.getMonth()]}` }
+const money = (sym: string, n: number) => { n = Math.round(n * 100) / 100; return sym + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) }
+const fy = (n: number) => money('¥', n), fh = (n: number) => money('HK$', n)
+const fd = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const SLOTS: [string, string][] = [['am', 'Morning'], ['pm', 'Afternoon'], ['eve', 'Evening']]
+const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])[1]
+const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
+
+type View = 'day' | 'cal' | 'money' | 'journal'
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' }
+  | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string }
+
+/* ---------- small pieces ---------- */
+/* A different stamp for each finished item: same item, same stamp, every time. */
+const STAMPS: { k: 'ring' | 'star' | 'heart'; t?: string; size?: number; c: string; r: number }[] = [
+  { k: 'ring', t: 'done!', size: 10.5, c: '#2F5D8C', r: -14 }, { k: 'ring', t: '完', size: 17, c: '#574A8C', r: 9 },
+  { k: 'ring', t: 'nice', size: 11.5, c: '#3E8A7E', r: -6 }, { k: 'star', c: '#A8772F', r: 12 },
+  { k: 'ring', t: '済', size: 17, c: '#A65A84', r: -10 }, { k: 'ring', t: 'yay', size: 12.5, c: '#3F7CB8', r: 7 },
+  { k: 'heart', c: '#B85856', r: -8 }, { k: 'ring', t: 'listo', size: 10.5, c: '#6E5EAE', r: 14 }]
+const stampFor = (id: string) => STAMPS[[...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % STAMPS.length]
+const TICK = 'M14.2 20.4l3.6 3.5 8-8.2'
+function Stamp({ id }: { id: string }) {
+  const st = stampFor(id)
+  return (
+    <svg viewBox="0 0 40 40" className="stamp" style={{ ['--c' as any]: st.c }} aria-hidden="true">
+      <g transform={`rotate(${st.r} 20 20)`}>
+        {st.k === 'ring' && <>
+          <circle cx="20" cy="20" r="17" fill="currentColor" fillOpacity=".1" stroke="currentColor" strokeWidth="2.4" />
+          <circle cx="20" cy="20" r="13.4" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray={st.t && st.t.length > 2 ? '2 1.6' : undefined} />
+          <text x="20" y={st.size && st.size > 14 ? 26.2 : 23.8} textAnchor="middle" fontSize={st.size} fontWeight="700" fill="currentColor" fontFamily="'Barlow Condensed', Barlow, sans-serif">{st.t}</text>
+        </>}
+        {st.k === 'star' && <>
+          <path d="M20 2.8l4.6 10.1 11 1.2-8.2 7.4 2.3 10.9L20 26.8l-9.7 5.6 2.3-10.9-8.2-7.4 11-1.2z" fill="currentColor" fillOpacity=".14" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d={TICK} transform="translate(0 -2)" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </>}
+        {st.k === 'heart' && <>
+          <path d="M20 34.5S4.5 25.3 4.5 14.6C4.5 9.4 8.3 5.6 13 5.6c3 0 5.4 1.6 7 4 1.6-2.4 4-4 7-4 4.7 0 8.5 3.8 8.5 9 0 10.7-15.5 19.9-15.5 19.9z" fill="currentColor" fillOpacity=".14" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d={TICK} transform="translate(0 -3)" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </>}
+      </g>
+    </svg>
+  )
+}
+const ICONS: Record<string, string> = {
+  day: 'M4 6.5h16v13H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4',
+  cal: 'M4 6.5h16v13H4zM4 10.5h16M8 14h2M11 14h2M14 14h2M8 17h2M11 17h2',
+  money: 'M3.5 7h17v11h-17zM3.5 10.5h17M7 14.5h4',
+  journal: 'M6 3.5h11a1.5 1.5 0 0 1 1.5 1.5v15l-3.5-2-3.5 2-3.5-2-3.5 2V5A1.5 1.5 0 0 1 6 3.5zM8.5 8h7M8.5 11.5h7'
+}
+const Chev = ({ d }: { d: 'l' | 'r' }) => <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d={d === 'l' ? 'M11 3 5 9l6 6' : 'm7 3 6 6-6 6'} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+const X = () => <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+
+/* A journal photo, read from the phone's photo store when it's shown. */
+const urls = new Map<string, string>()
+function Photo({ id, alt }: { id: string; alt: string }) {
+  const [u, setU] = useState(urls.get(id) || '')
+  useEffect(() => { if (u) return; let live = true; getPhoto(id).then(b => { if (b && live) { const x = URL.createObjectURL(b); urls.set(id, x); setU(x) } }).catch(() => {}); return () => { live = false } }, [id, u])
+  return u ? <img src={u} alt={alt} /> : <span className="photo-missing">Photo not on this phone</span>
+}
+
+declare global { interface Window { __bip?: any } }
+
+export default function App() {
+  const first = useMemo(() => load(), [])
+  const [s, setS] = useState<Data>(first.data)
+  const hist = useRef<Data[]>([])
+  const today = iso(new Date())
+  const [ui, setUi] = useState({ view: 'day' as View, date: today, month: today.slice(0, 7) })
+  const [sheet, setSheet] = useState<Sheet>(null)
+  const [toast, setToast] = useState<{ m: string; undo?: boolean; reload?: boolean } | null>(first.note ? { m: first.note } : null)
+  const [wide, setWide] = useState(() => matchMedia('(min-width: 720px)').matches)
+  const [compact, setCompact] = useState(false), [headH, setHeadH] = useState(0), head = useRef<HTMLElement>(null)
+  const [canInstall, setCanInstall] = useState(!!window.__bip)
+  const tt = useRef<any>(0), strip = useRef<HTMLDivElement>(null), touch = useRef({ x: 0, y: 0 }), fileIn = useRef<HTMLInputElement>(null)
+  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as 'CNY' | 'HKD', newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', jText: '', jPhotos: [] as { id: string; url: string }[], bKind: 'Train', bTitle: '', bTime: '', bCode: '' })
+  const dd = (p: Partial<typeof d>) => setD(o => ({ ...o, ...p }))
+  const [ed, setEd] = useState<Item | null>(null)
+
+  /* ---------- saving and undo ---------- */
+  const say = (m: string, opt: { undo?: boolean; reload?: boolean } = {}) => { clearTimeout(tt.current); setToast({ m, ...opt }); tt.current = setTimeout(() => setToast(null), opt.undo ? 6000 : opt.reload ? 15000 : 2600) }
+  const up = (p: Partial<Data>) => setS(o => ({ ...o, ...p }))
+  const act = (p: Partial<Data>, msg: string) => { hist.current.push(s); if (hist.current.length > 40) hist.current.shift(); setS(o => ({ ...o, ...p })); say(msg, { undo: true }) }
+  const undo = () => { const prev = hist.current.pop(); if (prev) { setS(prev); say('Undone') } }
+  useEffect(() => { if (first.note) tt.current = setTimeout(() => setToast(null), 6000); return () => clearTimeout(tt.current) }, [first.note])
+  useEffect(() => { if (!save(s)) say('Couldn’t save on this phone. Its storage may be full: save a backup from More.') }, [s])
+
+  /* ---------- screen, scrolling, install and updates ---------- */
+  useEffect(() => { const f = () => setCompact(window.scrollY > 56); f(); addEventListener('scroll', f, { passive: true }); return () => removeEventListener('scroll', f) }, [])
+  useEffect(() => { const el = head.current; if (!el) return; const ro = new ResizeObserver(() => { if (!el.classList.contains('mini')) setHeadH(el.offsetHeight) }); ro.observe(el); return () => ro.disconnect() }, [])
+  useEffect(() => { window.scrollTo(0, 0) }, [ui.view])
+  useEffect(() => { const m = matchMedia('(min-width: 720px)'), f = () => setWide(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, [])
+  useEffect(() => {
+    const bip = () => setCanInstall(true), upd = () => say('The app was updated.', { reload: true })
+    addEventListener('bip-ready', bip); addEventListener('app-updated', upd)
+    return () => { removeEventListener('bip-ready', bip); removeEventListener('app-updated', upd) }
+  }, [])
+  useEffect(() => { // tidy away photos from deleted journal entries, a while after opening
+    const t = setTimeout(async () => { try { const used = new Set(s.journal.flatMap(j => j.photos)); for (const k of await allPhotoKeys()) if (!used.has(String(k))) await delPhoto(String(k)) } catch { /* not important */ } }, 20000)
+    return () => clearTimeout(t)
+  }, [s.journal])
+  useEffect(() => {
+    const el = strip.current, b = el?.querySelector('[aria-current="date"]') as HTMLElement | null
+    if (!el || !b || !el.clientWidth) return
+    const er = el.getBoundingClientRect(), br = b.getBoundingClientRect()
+    el.scrollTo({ left: el.scrollLeft + (br.left - er.left) - el.clientWidth / 2 + br.width / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [ui.date, ui.view, wide, compact])
+
+  const goDay = (date: string) => setUi({ view: 'day', date, month: date.slice(0, 7) })
+  const go = (date: string) => setUi(u => ({ ...u, date, month: date.slice(0, 7), view: u.view === 'cal' ? 'day' : u.view }))
+
+  /* ---------- derived ---------- */
+  const sel = ui.date, selD = pd(sel)
+  const L = (id: string | null) => s.labels.find(l => l.id === id) || null
+  const C = (id: string | null) => s.cats.find(c => c.id === id) || { id: '', name: 'Uncategorised', color: '#8A94A3' }
+  const tripOf = (date: string) => s.trips.find(t => date >= t.start && date <= t.end) || null
+  const selTrip = tripOf(sel)
+  const curTrip: Trip | null = selTrip || [...s.trips].filter(t => t.start <= today).sort((a, b) => b.start.localeCompare(a.start))[0] || s.trips[0] || null
+  const lid = s.dayLabels[sel] || null, lab = L(lid)
+  const order = (it: Item) => SLOTS.findIndex(x => x[0] === it.slot)
+  const onDay = s.items.filter(i => i.date === sel).sort((a, b) => order(a) - order(b))
+  const via = (i: Item) => [i.line, i.time].filter(Boolean).join(', ')
+  const q = (it: Item) => (it.local || it.text) + (CITY.includes(it.label || '') && !it.local ? ', ' + (L(it.label)?.name || '') : '')
+  const dots = (date: string) => { const out: string[] = []; const dl = L(s.dayLabels[date]); if (dl) out.push(dl.color); s.items.filter(i => i.date === date).forEach(i => { const c = (L(i.label) || { color: '#6B7A8F' }).color; if (!out.includes(c)) out.push(c) }); return out.slice(0, 3) }
+  const mapsDir = (from: Item | null, to: Item) => 'https://www.google.com/maps/dir/?api=1' + (from ? '&origin=' + encodeURIComponent(q(from)) : '') + '&destination=' + encodeURIComponent(q(to)) + '&travelmode=transit'
+  const amap = (it: Item) => 'https://uri.amap.com/search?keyword=' + encodeURIComponent(it.local || it.text) + '&city=' + encodeURIComponent(it.label === 'gz' ? '广州' : '深圳')
+  const directions = (it: Item) => {
+    if (MAINLAND.includes(it.label || '')) return { url: amap(it), label: 'Open in Amap' }
+    const i = onDay.indexOf(it), prev = it.date === sel && i > 0 ? onDay[i - 1] : null
+    return { url: mapsDir(prev, it), label: prev ? (prev.text.length > 20 ? 'Directions from the last stop' : `Directions from ${prev.text}`) : 'Directions from where you are' }
+  }
+  const nxt = sel === today ? onDay.find(i => !s.done[i.id]) : undefined
+  const routeOk = onDay.length >= 2 && !onDay.some(i => MAINLAND.includes(i.label || ''))
+  const routes: { label: string; url: string }[] = []
+  if (routeOk) for (let a = 0; a < onDay.length - 1; a += 4) {
+    const part = onDay.slice(a, a + 5)
+    routes.push({ label: onDay.length > 5 ? `Stops ${a + 1} to ${a + part.length}` : 'Open the route', url: 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(q(part[0])) + '&destination=' + encodeURIComponent(q(part[part.length - 1])) + (part.length > 2 ? '&waypoints=' + part.slice(1, -1).map(p => encodeURIComponent(q(p))).join('%7C') : '') + '&travelmode=walking' })
+  }
+
+  // money
+  const toY = (e: Exp) => e.cur === 'HKD' ? e.amount * (s.rate || 1) / (s.hkd || 1) : e.amount
+  const usd = (y: number) => fd(y / (s.rate || 1))
+  const share = (e: Exp) => { const a = toY(e), o = e.paid === 'a' ? 'b' : 'a'; return (e.split === 'equal' ? { a: a / 2, b: a / 2 } : e.split === 'payer' ? { [e.paid]: a, [o]: 0 } : { [e.paid]: 0, [o]: a }) as { a: number; b: number } }
+  const period = s.period === 'trip' && !curTrip ? 'month' : s.period
+  const inPer = (e: Exp) => period === 'all' ? true : period === 'trip' ? !!curTrip && e.date >= curTrip.start && e.date <= curTrip.end : e.date.slice(0, 7) === sel.slice(0, 7)
+  const periodName = period === 'trip' ? curTrip!.name : period === 'month' ? `${MONL[selD.getMonth()]} ${selD.getFullYear()}` : 'all time'
+  const spend = s.expenses.filter(e => !e.settle && inPer(e))
+  const total = spend.reduce((n, e) => n + toY(e), 0)
+  const shares = spend.reduce((acc, e) => { const x = share(e); acc.a += x.a; acc.b += x.b; return acc }, { a: 0, b: 0 })
+  const owe = s.expenses.reduce((n, e) => { const x = share(e), other = e.paid === 'a' ? 'b' : 'a'; return n + (e.paid === 'a' ? x[other] : -x[other]) }, 0)
+  const nA = s.names.a.trim() || 'You', nB = s.names.b.trim() || 'Her'
+  const isYou = (n: string) => n.toLowerCase() === 'you'
+  const owes = (n: string) => isYou(n) ? 'owe' : 'owes', poss = (n: string) => isYou(n) ? 'Your' : n + "'s", obj = (n: string) => isYou(n) ? 'you' : n
+  const square = Math.abs(owe) < .005
+  const balance = square ? 'You’re all square' : owe > 0 ? `${nB} ${owes(nB)} ${obj(nA)} ${fy(owe)}` : `${nA} ${owes(nA)} ${obj(nB)} ${fy(-owe)}`
+  const catTot: Record<string, number> = {}; spend.forEach(e => { const k = e.cat || ''; catTot[k] = (catTot[k] || 0) + toY(e) })
+  const maxC = Math.max(1, ...Object.values(catTot))
+  const catRows = Object.keys(catTot).sort((a, b) => catTot[b] - catTot[a])
+  const expDates = [...new Set(s.expenses.filter(inPer).map(e => e.date))].sort().reverse()
+  const who = (k: 'a' | 'b') => k === 'a' ? nA : nB
+  const splitText = (e: Exp) => e.settle ? `${who(e.paid)} paid ${obj(who(e.paid === 'a' ? 'b' : 'a'))} back` : `${who(e.paid)} paid, ` + (e.split === 'equal' ? 'split 50/50' : e.split === 'payer' ? `just for ${obj(who(e.paid))}` : `for ${obj(who(e.paid === 'a' ? 'b' : 'a'))}`)
+  const daySpent = s.expenses.filter(e => !e.settle && e.date === sel).reduce((n, e) => n + toY(e), 0)
+  const amt = parseFloat(d.amount.replace(/,/g, '')) || 0, amtY = d.cur === 'HKD' ? amt * (s.rate || 1) / (s.hkd || 1) : amt
+  const dayJ = s.journal.filter(j => j.date === sel)
+
+  // calendar
+  const [cy, cm] = ui.month.split('-').map(Number), firstDay = new Date(cy, cm - 1, 1), startIso = addD(iso(firstDay), -firstDay.getDay())
+  const weeks = Math.ceil((firstDay.getDay() + new Date(cy, cm, 0).getDate()) / 7)
+  const cells = Array.from({ length: weeks * 7 }, (_, k) => addD(startIso, k))
+  const tripStats = (t: Trip) => { let empty = 0, n = 0; for (let x = t.start; x <= t.end; x = addD(x, 1)) { n++; if (!s.items.some(i => i.date === x)) empty++ } return { empty, days: n, planned: s.items.filter(i => i.date && i.date >= t.start && i.date <= t.end).length } }
+
+  /* ---------- actions ---------- */
+  const openExpense = () => { dd({ amount: '', title: '', cat: d.cat && s.cats.some(c => c.id === d.cat) ? d.cat : (s.cats[0]?.id || ''), cur: lid === 'hk' ? 'HKD' : 'CNY' }); setSheet({ t: 'expense' }) }
+  const saveExpense = () => {
+    if (!amt || amt < 0) { say('Put in an amount first'); return }
+    up({ expenses: [...s.expenses, { id: uid(), date: sel, title: d.title.trim() || C(d.cat).name, cat: d.cat || null, amount: Math.round(amt * 100) / 100, cur: d.cur, paid: d.paid, split: d.split }] })
+    setSheet(null); say(d.cur === 'HKD' ? `Logged ${fh(amt)}, about ${fy(amtY)} or ${usd(amtY)}` : `Logged ${fy(amt)}, about ${usd(amt)}`)
+  }
+  const settle = () => act({ expenses: [...s.expenses, { id: uid(), date: today, title: 'Settled up', cat: null, amount: Math.round(Math.abs(owe) * 100) / 100, cur: 'CNY', paid: owe > 0 ? 'b' : 'a', split: 'other', settle: true }] }, 'Settled up. You’re all square.')
+  const place = (b: Item, slot: string) => { up({ items: s.items.map(x => x.id === b.id ? { ...x, date: sel, slot } : x) }); setSheet(null); say(`Added to ${slotName(slot).toLowerCase()}`) }
+  const toggle = (id: string) => { const done = { ...s.done }; if (done[id]) delete done[id]; else done[id] = true; up({ done }) }
+  const openEdit = (it: Item) => { setEd({ ...it }); setSheet({ t: 'edit', id: it.id }) }
+  const saveEdit = () => {
+    if (!ed) return; const text = ed.text.trim(); if (!text) { say('Give it a name first'); return }
+    const dated = !!ed.date && isDate(ed.date)
+    const next = { ...ed, text: text.slice(0, 200), date: dated ? ed.date : null, slot: dated ? (ed.slot || 'am') : null, line: ed.line.trim(), time: ed.time.trim(), note: ed.note.trim(), local: ed.local.trim() }
+    const exists = s.items.some(i => i.id === ed.id)
+    up({ items: exists ? s.items.map(i => i.id === ed.id ? next : i) : [...s.items, next] }); setSheet(null); say('Saved')
+  }
+  const copyPlan = () => {
+    const t = curTrip, from = t ? t.start : sel, to = t ? t.end : sel
+    const one = (i: Item, p: string) => { const o = [`${p}- ${i.text}${L(i.label) ? ` (${L(i.label)!.name})` : ''}${s.done[i.id] ? ' [done]' : ''}`]; if (via(i)) o.push(`${p}  Getting there: ${via(i)}`); if (i.note) o.push(`${p}  Notes: ${i.note.replace(/\s*\n+\s*/g, ' / ')}`); return o }
+    const out = [t ? `${t.name}, ${long(t.start)} to ${long(t.end)}` : long(sel)]
+    for (let x = from; x <= to; x = addD(x, 1)) {
+      out.push('', long(x) + (L(s.dayLabels[x]) ? `, ${L(s.dayLabels[x])!.name}` : ''))
+      for (const b of s.bookings.filter(b => b.date === x)) out.push(`  ${b.kind}: ${b.title}${b.time ? ', ' + b.time : ''}${b.code ? ', booking ' + b.code : ''}`)
+      let any = false
+      for (const [k, l] of SLOTS) { const its = s.items.filter(i => i.date === x && i.slot === k); if (its.length) { any = true; out.push(`  ${l}`); for (const i of its) out.push(...one(i, '    ')) } }
+      if (!any) out.push('  Nothing planned')
+    }
+    const bank = s.items.filter(i => !i.date); if (bank.length) { out.push('', 'Ideas not on a day yet'); for (const i of bank) out.push(...one(i, '  ')) }
+    const text = out.join('\n')
+    navigator.clipboard?.writeText(text).then(() => { setSheet(null); say('Plan copied. Paste it into notes or a message.') }, () => setSheet({ t: 'copy', text }))
+  }
+  const backup = async () => {
+    say('Making your backup…')
+    const text = await makeBackup(s), name = `planner-backup-${today}.json`
+    const file = new File([text], name, { type: 'application/json' })
+    try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Planner backup' }); say('Backup ready. Keep it somewhere safe, like Drive.'); return } } catch (e: any) { if (e?.name === 'AbortError') { setToast(null); return } }
+    const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10000); say('Backup saved to your downloads')
+  }
+  const restore = async (f: File) => {
+    const data = await readBackup(await f.text())
+    if (!data) { say('That file isn’t a planner backup'); return }
+    if (!confirm(`Replace everything in the app with this backup (${data.items.length} ideas, ${data.expenses.length} expenses, ${data.journal.length} journal entries)? You can undo this.`)) return
+    setSheet(null); act(data, 'Backup restored')
+  }
+
+  /* ---------- the header ---------- */
+  const titleFor = () => {
+    if (!wide && ui.view === 'cal') return [String(cy), MONL[cm - 1]]
+    if (!wide && ui.view === 'money') return [`${nA} and ${nB}`, 'Money']
+    if (!wide && ui.view === 'journal') return [`${s.journal.length} entr${s.journal.length === 1 ? 'y' : 'ies'}`, 'Journal']
+    return [`${MONL[selD.getMonth()]} ${selD.getFullYear()}${selTrip ? `, ${selTrip.name} day ${Math.round((+selD - +pd(selTrip.start)) / 864e5) + 1}` : ''}`, `${WD[selD.getDay()]} ${selD.getDate()}${compact ? ' ' + MON[selD.getMonth()] : ''}`]
+  }
+  const [hSub, hTitle] = titleFor()
+  const monthNav = ui.view === 'cal' && !wide
+  const masthead = (
+    <header ref={head} className={'mast' + (compact ? ' mini' : '')}>
+      <div className="mast-row">
+        <div className="mast-date"><p className="mast-sub">{hSub}</p><h1>{hTitle}</h1></div>
+        <div className="mast-ctl">
+          {sel !== today && (ui.view === 'day' || ui.view === 'cal' || wide) && <button className="ghost" onClick={() => goDay(today)}>Today</button>}
+          {(ui.view === 'day' || ui.view === 'cal' || wide) && <>
+            <button className="sq" aria-label={monthNav ? 'Previous month' : 'Previous day'} onClick={() => monthNav ? setUi(u => ({ ...u, month: iso(new Date(cy, cm - 2, 1)).slice(0, 7) })) : go(addD(sel, -1))}><Chev d="l" /></button>
+            <button className="sq" aria-label={monthNav ? 'Next month' : 'Next day'} onClick={() => monthNav ? setUi(u => ({ ...u, month: iso(new Date(cy, cm, 1)).slice(0, 7) })) : go(addD(sel, 1))}><Chev d="r" /></button>
+          </>}
+          <button className="sq" aria-label="More: backup, restore, trips" onClick={() => setSheet({ t: 'more' })}><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.6" fill="currentColor" /><circle cx="9" cy="9" r="1.6" fill="currentColor" /><circle cx="14.5" cy="9" r="1.6" fill="currentColor" /></svg></button>
+        </div>
+      </div>
+      {(ui.view === 'day' || wide) && <div className="strip" ref={strip}>
+        {Array.from({ length: 43 }, (_, k) => addD(sel, k - 21)).map(x => { const xd = pd(x), planned = s.items.some(i => i.date === x); return (
+          <button key={x} className={'pip' + (tripOf(x) ? ' in-trip' : '')} aria-current={x === sel ? 'date' : undefined} aria-label={`${long(x)}${planned ? ', has plans' : ''}`} onClick={() => goDay(x)}>
+            <span className="pip-wd">{xd.getDate() === 1 ? MON[xd.getMonth()] : WD[xd.getDay()]}</span>
+            <span className="pip-n">{xd.getDate()}</span>
+            <span className={'pip-dot' + (planned ? ' on' : '')} />
+            <span className="pip-today">{x === today ? 'today' : ''}</span>
+          </button>) })}
+      </div>}
+    </header>
+  )
+
+  /* ---------- Day ---------- */
+  const dayView = (
+    <section className="sheet" aria-label={`Plan for ${long(sel)}`} onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
+      onTouchEnd={e => { const dx = e.changedTouches[0].clientX - touch.current.x, dy = e.changedTouches[0].clientY - touch.current.y; if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) goDay(addD(sel, dx < 0 ? 1 : -1)) }}>
+      <div className="day-head">
+        <button className="chip" onClick={() => { dd({ newLabel: '' }); setSheet({ t: 'label' }) }} style={{ borderColor: lab?.color || 'var(--line)' }}>
+          <span className="dot" style={{ background: lab?.color || 'transparent', borderColor: lab?.color || 'var(--mute)' }} />{lab ? lab.name : 'Add a label'}
+        </button>
+        <span className="mute">{onDay.length ? `${onDay.filter(i => s.done[i.id]).length} of ${onDay.length} done` : 'Nothing planned yet'}</span>
+      </div>
+
+      {nxt && (() => { const dr = directions(nxt); return (
+        <div className="next">
+          <p className="next-k">Up next this {slotName(nxt.slot).toLowerCase()}</p>
+          <p className="next-t">{nxt.text}</p>
+          {via(nxt) && <p className="next-v">{via(nxt)}</p>}
+          <div className="row-btns">
+            <a className="btn primary" href={dr.url} target="_blank" rel="noopener">{dr.label}</a>
+            <button className="btn" onClick={() => { toggle(nxt.id); say('Stamped. On to the next one.') }}>Mark done</button>
+          </div>
+        </div>) })()}
+
+      {s.bookings.filter(b => b.date === sel).map(b => (
+        <div key={b.id} className="booking">
+          <span className="kind">{b.kind}</span>
+          <span className="grow"><span className="pen">{b.title}</span>{(b.time || b.code) && <span className="mute small">{[b.time, b.code && `Booking ${b.code}`].filter(Boolean).join(', ')}</span>}</span>
+          <button className="x" aria-label={`Delete booking ${b.title}`} onClick={() => act({ bookings: s.bookings.filter(z => z.id !== b.id) }, 'Booking deleted')}><X /></button>
+        </div>))}
+
+      {SLOTS.map(([k, label]) => { const its = onDay.filter(i => i.slot === k); return (
+        <div key={k} className={'slot slot-' + k}>
+          <h2><span>{label}</span><span className="count">{its.length ? `${its.length} planned` : ''}</span></h2>
+          {its.map(it => { const done = !!s.done[it.id], col = (L(it.label) || { color: '#6B7A8F' }).color, twin = onDay.find(o => o !== it && o.text.trim().toLowerCase() === it.text.trim().toLowerCase()); return (
+            <div key={it.id} className={'line' + (done ? ' is-done' : '')}>
+              <button className="tick" aria-pressed={done} aria-label={done ? `Mark ${it.text} not done` : `Mark ${it.text} done`} onClick={() => toggle(it.id)}>{done ? <Stamp id={it.id} /> : <span className="check" aria-hidden="true" />}</button>
+              <button className="line-main" onClick={() => setSheet({ t: 'detail', id: it.id })}>
+                <span className="pen line-t">{it.text}</span>
+                {via(it) && <span className="line-v">{via(it)}</span>}
+                {twin && <span className="flag">Also in the {slotName(twin.slot).toLowerCase()}. Duplicate?</span>}
+              </button>
+              {it.label !== lid && L(it.label) && <span className="tag" style={{ borderColor: col }} title={L(it.label)?.name}>{L(it.label)?.tag}</span>}
+            </div>) })}
+          {!its.length && <p className="empty-slot">Nothing planned</p>}
+        </div>) })}
+
+      <button className="btn primary full add-day" onClick={() => { dd({ idea: '' }); setSheet({ t: 'add', slot: nxt?.slot || (SLOTS.find(([k]) => !onDay.some(i => i.slot === k)) || SLOTS[0])[0] }) }}>Add to this day</button>
+
+      {routeOk && <div className="route">
+        <h2 className="plain">Walk the day in Google Maps</h2>
+        <p className="mute small">{onDay.length} stops in order{onDay.length > 5 ? ', in parts, because a phone link takes 5 stops at most' : ''}. For the MTR or a bus, open a stop and use its directions.</p>
+        <div className="row-btns">{routes.map(r => <a key={r.label} className="btn" href={r.url} target="_blank" rel="noopener">{r.label}</a>)}</div>
+      </div>}
+
+      <div className="foot-cells">
+        <button className="cell" onClick={openExpense}><span className="mute small">Spent this day</span><span className="pen big">{daySpent ? fy(daySpent) : '¥0'}</span><span className="mute small">{daySpent ? usd(daySpent) : 'Nothing yet'}</span><span className="act-t">Add expense</span></button>
+        <button className="cell" onClick={() => { dd({ jText: '', jPhotos: [] }); setSheet({ t: 'journal' }) }}><span className="mute small">Journal</span><span className="pen big">{dayJ.length ? `${dayJ.length} entr${dayJ.length === 1 ? 'y' : 'ies'}` : 'Not yet'}</span><span className="mute small">{dayJ.length ? 'Tap to add another' : 'Photos and a line or two'}</span><span className="act-t">Write about this day</span></button>
+      </div>
+      <button className="add-line wide" onClick={() => { dd({ bTitle: '', bTime: '', bCode: '' }); setSheet({ t: 'booking' }) }}>Add a booking: train, flight or hotel</button>
+      {!wide && <p className="mute small center">Swipe sideways to change day</p>}
+    </section>
+  )
+
+  /* ---------- Calendar ---------- */
+  const calView = (
+    <section className="cal" aria-label={`${MONL[cm - 1]} ${cy}`}>
+      {wide && <div className="cal-head"><button className="sq" aria-label="Previous month" onClick={() => setUi(u => ({ ...u, month: iso(new Date(cy, cm - 2, 1)).slice(0, 7) }))}><Chev d="l" /></button><h2 className="plain">{MONL[cm - 1]} {cy}</h2><button className="sq" aria-label="Next month" onClick={() => setUi(u => ({ ...u, month: iso(new Date(cy, cm, 1)).slice(0, 7) }))}><Chev d="r" /></button></div>}
+      <div className="grid7">
+        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w, i) => <span key={i} className="wk" aria-hidden="true">{w}</span>)}
+        {cells.map(x => { const xd = pd(x), inM = xd.getMonth() === cm - 1, t = tripOf(x); return (
+          <button key={x} className={'cd' + (t ? ' trip' : '') + (inM ? '' : ' out') + (x === sel ? ' sel' : '') + (x === today ? ' now' : '')} aria-label={`${long(x)}${t ? ', ' + t.name : ''}`} aria-current={x === sel ? 'date' : undefined} onClick={() => goDay(x)}>
+            <span className="cd-n">{xd.getDate()}</span>
+            <span className="cd-dots">{dots(x).map(c => <i key={c} style={{ background: c }} />)}</span>
+            {s.journal.some(j => j.date === x) && <span className="cd-j" aria-hidden="true">✎</span>}
+          </button>) })}
+      </div>
+      <p className="mute small">Shaded days are trips. Dots are the colours of what's planned there. ✎ marks a journal entry.</p>
+      {[...s.trips].sort((a, b) => a.start.localeCompare(b.start)).map(t => { const st = tripStats(t); return (
+        <div key={t.id} className="trip-card">
+          <p className="mute small">Trip</p>
+          <p className="pen big">{t.name}, {pd(t.start).getDate()} {MON[pd(t.start).getMonth()]} to {pd(t.end).getDate()} {MON[pd(t.end).getMonth()]} {pd(t.end).getFullYear()}</p>
+          <p className="small">{st.planned} plans over {st.days} days, {st.empty} day{st.empty === 1 ? '' : 's'} with nothing planned.</p>
+          <button className="btn primary" onClick={() => goDay(t.start)}>Go to day 1</button>
+        </div>) })}
+      <button className="add-line" onClick={() => setSheet({ t: 'more' })}>{s.trips.length ? 'Add or change trips' : 'Add a trip to shade its days'}</button>
+    </section>
+  )
+
+  /* ---------- Money ---------- */
+  const moneyView = (
+    <section className="bill" aria-label="Money">
+      <div className="seg" role="group" aria-label="Which spending to show">
+        {([...(curTrip ? [['trip', curTrip.name]] : []), ['month', MONL[selD.getMonth()]], ['all', 'All time']] as [Data['period'], string][]).map(([k, l]) => <button key={k} aria-pressed={period === k} onClick={() => up({ period: k })}>{l}</button>)}
+      </div>
+      <div className="owe">
+        <div className="grow"><p className="owe-t">{balance}</p><p className="mute small">{square ? 'Nobody owes anything.' : `About ${usd(Math.abs(owe))}, counting everything logged.`}</p></div>
+        {!square && <button className="btn primary" onClick={settle}>Settle up</button>}
+      </div>
+      <button className="btn primary full" onClick={openExpense}>Add expense</button>
+      <div className="total">
+        <p className="mute small">Spent together, {periodName}</p>
+        <p className="pen huge">{fy(total)}</p>
+        <p className="pen">{usd(total)}</p>
+        <div className="shares"><p><span className="mute small">{poss(nA)} share</span><span className="pen">{fy(shares.a)}</span><span className="mute small">{usd(shares.a)}</span></p><p><span className="mute small">{poss(nB)} share</span><span className="pen">{fy(shares.b)}</span><span className="mute small">{usd(shares.b)}</span></p></div>
+      </div>
+
+      <div className="h-row"><h2 className="plain">By category</h2><button className="btn small-b" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats' }) }}>Edit categories</button></div>
+      {catRows.length ? catRows.map(k => (
+        <div key={k} className="bar-row">
+          <p><span className="dot" style={{ background: C(k).color, borderColor: C(k).color }} /><span className="grow">{C(k).name}</span><span className="num pen">{fy(catTot[k])}</span><span className="num mute small usd">{usd(catTot[k])}</span></p>
+          <span className="bar"><i style={{ width: Math.round(catTot[k] / maxC * 100) + '%', background: C(k).color }} /></span>
+        </div>)) : <p className="mute">Nothing logged for {periodName} yet. Tap Add expense to log the first one.</p>}
+
+      {!!expDates.length && <h2 className="plain mt">Expenses</h2>}
+      {expDates.map(x => (
+        <div key={x}>
+          <h3 className="date-h">{short(x)}</h3>
+          {s.expenses.filter(e => e.date === x && inPer(e)).map(e => (
+            <div key={e.id} className="exp">
+              <span className="grow"><span className="pen">{e.settle ? 'Settled up' : e.title}</span><span className="mute small">{(e.settle ? '' : C(e.cat).name + ', ') + splitText(e)}</span></span>
+              <span className="num-col"><span className="pen num">{e.cur === 'HKD' ? fh(e.amount) : fy(e.amount)}</span><span className="mute small num">{e.cur === 'HKD' ? `${fy(toY(e))}, ${usd(toY(e))}` : usd(e.amount)}</span></span>
+              <button className="x" aria-label={`Delete ${e.title}`} onClick={() => act({ expenses: s.expenses.filter(z => z.id !== e.id) }, 'Expense deleted')}><X /></button>
+            </div>))}
+        </div>))}
+
+      <div className="settings">
+        <h2 className="plain">Names and exchange rates</h2>
+        <div className="two">
+          <label>Your name<input value={s.names.a} onChange={e => up({ names: { ...s.names, a: e.target.value } })} /></label>
+          <label>Her name<input value={s.names.b} onChange={e => up({ names: { ...s.names, b: e.target.value } })} /></label>
+          <label>RMB for 1 US dollar<input inputMode="decimal" value={s.rateStr} onChange={e => { const n = parseFloat(e.target.value); up({ rateStr: e.target.value, rate: n > 0 ? n : s.rate }) }} /></label>
+          <label>HK dollars for 1 US dollar<input inputMode="decimal" value={s.hkdStr} onChange={e => { const n = parseFloat(e.target.value); up({ hkdStr: e.target.value, hkd: n > 0 ? n : s.hkd }) }} /></label>
+        </div>
+        <p className="mute small">7.10 RMB is only a starting guess. Put in the real rate before you go, because the app works offline and can't look it up. The Hong Kong dollar is pegged to the US dollar between 7.75 and 7.85, so 7.80 stays close.</p>
+      </div>
+    </section>
+  )
+
+  /* ---------- Journal ---------- */
+  const journalView = (
+    <section className="journal" aria-label="Journal">
+      <button className="btn primary full" onClick={() => { dd({ jText: '', jPhotos: [] }); setSheet({ t: 'journal' }) }}>Write about {short(sel)}</button>
+      {!s.journal.length && <div className="empty"><p className="pen big">Your days, in your own words</p><p>At the end of a day, add a few photos and a line or two. You can each write your own entry. Everything stays on this phone, even offline, so save a backup from More now and then.</p></div>}
+      {[...new Set(s.journal.map(j => j.date))].sort().reverse().map(x => (
+        <div key={x}>
+          <h3 className="date-h">{long(x)}</h3>
+          {s.journal.filter(j => j.date === x).map(j => (
+            <article key={j.id} className="entry">
+              <div className="entry-top"><p className="who" style={{ color: j.who === 'a' ? 'var(--sky-ink)' : 'var(--dusk-ink)' }}>{who(j.who)}</p>
+                <button className="x" aria-label={`Delete ${who(j.who)}'s entry from ${short(x)}`} onClick={() => act({ journal: s.journal.filter(z => z.id !== j.id) }, 'Entry deleted')}><X /></button></div>
+              {j.text && <p className="entry-t">{j.text}</p>}
+              {!!j.photos.length && <div className="photos">{j.photos.map(p => <Photo key={p} id={p} alt={`Photo from ${short(x)}`} />)}</div>}
+            </article>))}
+        </div>))}
+    </section>
+  )
+
+  /* ---------- drawers ---------- */
+  const bank = s.items.filter(i => i.date === null)
+  const ideaRow = (b: Item, slot: string) => { const l = L(b.label); return (
+    <button key={b.id} className="idea" onClick={() => place(b, slot)}>
+      {l && <span className="tag" style={{ borderColor: l.color }}>{l.tag}</span>}
+      <span className="grow"><span className="pen">{b.text}</span>{via(b) && <span className="mute small">{via(b)}</span>}</span>
+    </button>) }
+  const det = sheet?.t === 'detail' ? s.items.find(i => i.id === sheet.id) : undefined
+  const choose = <T extends string>(cur: T, opts: [T, string][], set: (v: T) => void, label: string) => (
+    <div className="seg" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} aria-pressed={cur === v} onClick={() => set(v)}>{l}</button>)}</div>)
+  const chooseStack = <T extends string>(cur: T, opts: [T, string][], set: (v: T) => void, label: string) => (
+    <div className="stack-opts" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} className="opt" aria-pressed={cur === v} onClick={() => set(v)}><span className={'radio' + (cur === v ? ' on' : '')} aria-hidden="true" /><span className="grow">{l}</span></button>)}</div>)
+  const swatch = (c: string, label: string, onClick: () => void) => <button className="sq light" aria-label={label} onClick={onClick}><span className="dot big-dot" style={{ background: c, borderColor: c }} /></button>
+
+  const drawerBody = () => {
+    if (!sheet) return null
+    if (sheet.t === 'add') { const match = lid ? bank.filter(b => b.label === lid) : [], rest = lid ? bank.filter(b => b.label !== lid) : bank; return <>
+      {choose(sheet.slot, SLOTS, v => setSheet({ t: 'add', slot: v }), 'When in the day')}
+      <div className="inline"><label className="vh" htmlFor="idea">New plan</label><input id="idea" value={d.idea} placeholder="Type something new" onChange={e => dd({ idea: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget.nextSibling as HTMLButtonElement)?.click() }} />
+        <button className="btn primary" onClick={() => { const t = d.idea.trim(); if (!t) return; up({ items: [...s.items, { id: uid(), text: t.slice(0, 200), label: lid, date: sel, slot: sheet.slot, line: '', time: '', note: '', local: '' }] }); setSheet(null); say(`Added to ${slotName(sheet.slot).toLowerCase()}`) }}>Add</button></div>
+      {!bank.length && <p className="mute small">Ideas you haven't put on a day yet show up here. Open any plan and tap Back to ideas to park it.</p>}
+      {!!match.length && <><h3 className="date-h">{L(lid)?.name} ideas, {match.length}</h3>{match.map(b => ideaRow(b, sheet.slot))}</>}
+      {!!rest.length && <><h3 className="date-h">{lid ? 'Everything else' : 'Your ideas'}, {rest.length}</h3>{rest.map(b => ideaRow(b, sheet.slot))}</>}
+    </> }
+    if (sheet.t === 'label') {
+      if (sheet.edit) return <>
+        <p className="small">Rename labels, change their colour, or delete ones you don't need. Days and plans using a deleted label just lose it.</p>
+        {s.labels.map(l => (
+          <div key={l.id} className="inline">
+            {swatch(l.color, `Change the colour of ${l.name}`, () => up({ labels: s.labels.map(x => x.id === l.id ? { ...x, color: PAL[(PAL.indexOf(x.color) + 1) % PAL.length] } : x) }))}
+            <label className="vh" htmlFor={'l' + l.id}>Label name</label><input id={'l' + l.id} value={l.name} onChange={e => up({ labels: s.labels.map(x => x.id === l.id ? { ...x, name: e.target.value, tag: tagOf(e.target.value.trim() || x.name) } : x) })} />
+            <button className="sq light" aria-label={`Delete ${l.name}`} onClick={() => { const dl = { ...s.dayLabels }; for (const k in dl) if (dl[k] === l.id) delete dl[k]; act({ labels: s.labels.filter(x => x.id !== l.id), dayLabels: dl, items: s.items.map(i => i.label === l.id ? { ...i, label: null } : i) }, `Deleted ${l.name}`) }}><X /></button>
+          </div>))}
+        <button className="btn full" onClick={() => setSheet({ t: 'label' })}>Done</button>
+      </>
+      return <>
+        <p className="small">A label colours the day and puts matching ideas first. Make your own, like School or Work.</p>
+        {[...s.labels, { id: '', name: 'No label', color: 'transparent', tag: '' }].map(l => (
+          <button key={l.id || 'none'} className="opt" aria-pressed={(lid || '') === l.id} onClick={() => { const m = { ...s.dayLabels }; if (l.id) m[sel] = l.id; else delete m[sel]; up({ dayLabels: m }); setSheet(null) }}>
+            <span className="dot" style={{ background: l.color, borderColor: l.id ? l.color : 'var(--mute)' }} /><span className="grow">{l.name}</span>{(lid || '') === l.id && <span className="mute small">On this day</span>}
+          </button>))}
+        <div className="inline">
+          {swatch(PAL[d.newLabelColor % PAL.length], 'Change the new label’s colour', () => dd({ newLabelColor: d.newLabelColor + 1 }))}
+          <label className="vh" htmlFor="nl">New label</label><input id="nl" value={d.newLabel} placeholder="New label, like School" onChange={e => dd({ newLabel: e.target.value })} />
+          <button className="btn primary" onClick={() => { const n = d.newLabel.trim(); if (!n) return; const id = uid(); up({ labels: [...s.labels, { id, name: n.slice(0, 40), color: PAL[d.newLabelColor % PAL.length], tag: tagOf(n) }], dayLabels: { ...s.dayLabels, [sel]: id } }); setSheet(null); say(`Made ${n} and put it on this day`) }}>Add</button>
+        </div>
+        <button className="link" onClick={() => setSheet({ t: 'label', edit: true })}>Edit labels</button>
+      </>
+    }
+    if (sheet.t === 'expense') return <>
+      {choose(d.cur, [['CNY', 'RMB ¥'], ['HKD', 'HK dollars HK$']], v => dd({ cur: v }), 'Currency')}
+      <label className="field">{d.cur === 'HKD' ? 'Amount in HK dollars' : 'Amount in RMB'}<input className="amount" inputMode="decimal" placeholder="0" value={d.amount} onChange={e => dd({ amount: e.target.value })} /></label>
+      <p className="conv">{d.cur === 'HKD' ? `About ${fy(amtY)}, or ${usd(amtY)}` : `About ${usd(amtY)}`}</p>
+      <label className="field">What for<input value={d.title} placeholder="Dinner, taxi, tickets" onChange={e => dd({ title: e.target.value })} /></label>
+      <div className="h-row"><span className="small">Category</span><button className="link" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats', back: true }) }}>Edit categories</button></div>
+      <div className="chips">{s.cats.map(c => <button key={c.id} aria-pressed={d.cat === c.id} onClick={() => dd({ cat: c.id })} style={d.cat === c.id ? { background: `color-mix(in srgb, ${c.color} 24%, var(--card))`, borderColor: c.color } : { borderColor: c.color }}>{c.name || 'Unnamed'}</button>)}</div>
+      <span className="small">Who paid</span>
+      {choose(d.paid, [['a', nA], ['b', nB]], v => dd({ paid: v }), 'Who paid')}
+      <span className="small">Who it was for</span>
+      {chooseStack(d.split, [['equal', 'Both of you, 50/50'], ['payer', `Just ${obj(who(d.paid))}`], ['other', `All for ${obj(who(d.paid === 'a' ? 'b' : 'a'))}`]], v => dd({ split: v }), 'Who it was for')}
+      <p className="mute small">Logged on {short(sel)}.</p>
+      <button className="btn primary full" onClick={saveExpense}>Save expense</button>
+    </>
+    if (sheet.t === 'cats') return <>
+      <p className="small">Name them however you like. Tap a colour to change it.</p>
+      {s.cats.map(c => (
+        <div key={c.id} className="inline">
+          {swatch(c.color, `Change the colour of ${c.name || 'this category'}`, () => up({ cats: s.cats.map(x => x.id === c.id ? { ...x, color: PAL[(PAL.indexOf(x.color) + 1) % PAL.length] } : x) }))}
+          <label className="vh" htmlFor={'c' + c.id}>Category name</label><input id={'c' + c.id} value={c.name} onChange={e => up({ cats: s.cats.map(x => x.id === c.id ? { ...x, name: e.target.value } : x) })} />
+          <button className="sq light" aria-label={`Delete ${c.name || 'this category'}`} onClick={() => act({ cats: s.cats.filter(x => x.id !== c.id) }, `Deleted ${c.name || 'category'}`)}><X /></button>
+        </div>))}
+      <div className="inline"><label className="vh" htmlFor="nc">New category</label><input id="nc" value={d.newCat} placeholder="New category, like Gifts" onChange={e => dd({ newCat: e.target.value })} />
+        <button className="btn primary" onClick={() => { const n = d.newCat.trim(); if (!n) return; up({ cats: [...s.cats, { id: uid(), name: n.slice(0, 40), color: PAL[s.cats.length % PAL.length] }] }); dd({ newCat: '' }) }}>Add</button></div>
+      <button className="btn full" onClick={() => setSheet(sheet.back ? { t: 'expense' } : null)}>Done</button>
+    </>
+    if (sheet.t === 'journal') return <>
+      {choose(d.jWho, [['a', nA], ['b', nB]], v => dd({ jWho: v }), 'Who is writing')}
+      <label className="field">What happened today?<textarea value={d.jText} placeholder="Best thing we ate, what made us laugh" onChange={e => dd({ jText: e.target.value })} /></label>
+      <label className="btn full dashed">Add photos<input type="file" accept="image/*" multiple className="vh" onChange={async e => {
+        const files = [...(e.target.files || [])].slice(0, 12); e.target.value = ''; if (!files.length) return
+        say(`Adding ${files.length} photo${files.length > 1 ? 's' : ''}…`)
+        const added: { id: string; url: string }[] = []
+        for (const f of files) { try { const b = await compress(f); const id = await putPhoto(b); const url = URL.createObjectURL(b); urls.set(id, url); added.push({ id, url }) } catch { say('A photo couldn’t be saved. The phone may be out of space.') } }
+        setD(o => ({ ...o, jPhotos: [...o.jPhotos, ...added] })); setToast(null)
+      }} /></label>
+      {!!d.jPhotos.length && <div className="photos">{d.jPhotos.map(p => <img key={p.id} src={p.url} alt="Photo to add" />)}</div>}
+      <button className="btn primary full" onClick={() => { if (!d.jText.trim() && !d.jPhotos.length) { say('Write something or add a photo'); return } up({ journal: [...s.journal, { id: uid(), date: sel, who: d.jWho, text: d.jText.trim(), photos: d.jPhotos.map(p => p.id) } as Entry] }); setSheet(null); say('Saved to your journal') }}>Save entry</button>
+    </>
+    if (sheet.t === 'booking') return <>
+      {choose(d.bKind, [['Train', 'Train'], ['Flight', 'Flight'], ['Hotel', 'Hotel'], ['Other', 'Other']], v => dd({ bKind: v }), 'Kind of booking')}
+      <label className="field">What<input value={d.bTitle} placeholder="Train to Hong Kong West Kowloon" onChange={e => dd({ bTitle: e.target.value })} /></label>
+      <div className="two"><label className="field">Time<input value={d.bTime} placeholder="10:15" onChange={e => dd({ bTime: e.target.value })} /></label><label className="field">Booking code<input value={d.bCode} placeholder="Optional" onChange={e => dd({ bCode: e.target.value })} /></label></div>
+      <p className="mute small">It shows at the top of {short(sel)}.</p>
+      <button className="btn primary full" onClick={() => { if (!d.bTitle.trim()) { say('Say what the booking is'); return } up({ bookings: [...s.bookings, { id: uid(), date: sel, kind: d.bKind, title: d.bTitle.trim().slice(0, 120), time: d.bTime.trim(), code: d.bCode.trim() }] }); setSheet(null); say('Booking added') }}>Save booking</button>
+    </>
+    if (sheet.t === 'detail' && det) { const dr = directions(det), l = L(det.label); return <>
+      <p className="mute small">{l ? l.name + ', ' : ''}{det.date ? `${short(det.date)}, ${slotName(det.slot).toLowerCase()}` : 'In your ideas'}</p>
+      {via(det) && <p className="via-box"><span className="small">Getting there</span><span className="pen">{via(det)}</span></p>}
+      {det.note && <p className="note-box">{det.note}</p>}
+      <a className="btn primary full" href={dr.url} target="_blank" rel="noopener">{dr.label}</a>
+      <div className="two">
+        <button className="btn" onClick={() => openEdit(det)}>Edit</button>
+        {det.date ? <button className="btn" onClick={() => { act({ items: s.items.map(x => x.id === det.id ? { ...x, date: null, slot: null } : x) }, 'Moved back to your ideas'); setSheet(null) }}>Back to ideas</button>
+          : <button className="btn" onClick={() => { setSheet(null); place(det, 'am') }}>Put on {short(sel)}</button>}
+        <button className="btn" onClick={() => { const cp = { ...det, id: uid() }; up({ items: [...s.items, cp] }); setSheet(null); say('Copy added') }}>Duplicate</button>
+        <button className="btn" onClick={() => { act({ items: s.items.filter(x => x.id !== det.id) }, `Deleted ${det.text}`); setSheet(null) }}>Delete</button>
+      </div>
+    </> }
+    if (sheet.t === 'edit' && ed) return <>
+      <label className="field">What<input value={ed.text} onChange={e => setEd({ ...ed, text: e.target.value })} /></label>
+      <span className="small">Label</span>
+      <div className="chips">{[...s.labels, { id: '', name: 'None', color: '#8A94A3', tag: '' }].map(l => <button key={l.id || 'none'} aria-pressed={(ed.label || '') === l.id} onClick={() => setEd({ ...ed, label: l.id || null })} style={(ed.label || '') === l.id ? { background: `color-mix(in srgb, ${l.color} 24%, var(--card))`, borderColor: l.color } : { borderColor: l.color }}>{l.name}</button>)}</div>
+      <div className="two">
+        <label className="field">Day<input type="date" value={ed.date || ''} onChange={e => setEd({ ...ed, date: e.target.value || null, slot: ed.slot || 'am' })} /></label>
+        <label className="field">Travel time<input value={ed.time} placeholder="35 min" onChange={e => setEd({ ...ed, time: e.target.value })} /></label>
+      </div>
+      {ed.date ? choose(ed.slot || 'am', SLOTS, v => setEd({ ...ed, slot: v }), 'When in the day') : <p className="mute small">No day set, so it stays in your ideas.</p>}
+      {ed.date && <button className="link" onClick={() => setEd({ ...ed, date: null, slot: null })}>Take it off the day</button>}
+      <label className="field">How to get there<input value={ed.line} placeholder="MTR Island Line to Central" onChange={e => setEd({ ...ed, line: e.target.value })} /></label>
+      <label className="field">Notes<textarea value={ed.note} placeholder="Exit, tickets, opening hours, what to eat" onChange={e => setEd({ ...ed, note: e.target.value })} /></label>
+      <label className="field">Name to search in maps (optional)<input value={ed.local} placeholder="Local name or address, like 广州塔" onChange={e => setEd({ ...ed, local: e.target.value })} /></label>
+      <button className="btn primary full" onClick={saveEdit}>Save</button>
+    </>
+    if (sheet.t === 'more') return <>
+      <div className="more-group">
+        <h3 className="date-h">Keep your data safe</h3>
+        <p className="small">Everything is saved on this phone only. A backup file holds your plans, money, journal and photos, and moves them to another phone.</p>
+        <div className="two"><button className="btn primary" onClick={backup}>Save backup</button><button className="btn" onClick={() => fileIn.current?.click()}>Restore backup</button></div>
+        <input ref={fileIn} type="file" className="vh" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) restore(f) }} />
+      </div>
+      <div className="more-group">
+        <h3 className="date-h">Share the plan</h3>
+        <button className="btn full" onClick={copyPlan}>{curTrip ? `Copy the ${curTrip.name} plan as text` : `Copy ${short(sel)} as text`}</button>
+      </div>
+      <div className="more-group">
+        <h3 className="date-h">Trips</h3>
+        <p className="small">A trip shades its days on the calendar and gets its own spending total.</p>
+        {s.trips.map(t => (
+          <div key={t.id} className="trip-edit">
+            <div className="inline"><label className="vh" htmlFor={'tn' + t.id}>Trip name</label><input id={'tn' + t.id} value={t.name} onChange={e => up({ trips: s.trips.map(x => x.id === t.id ? { ...x, name: e.target.value } : x) })} />
+              <button className="sq light" aria-label={`Delete trip ${t.name}`} onClick={() => act({ trips: s.trips.filter(x => x.id !== t.id) }, `Deleted ${t.name}`)}><X /></button></div>
+            <div className="two">
+              <label className="field">Starts<input type="date" value={t.start} onChange={e => { const v = e.target.value; if (isDate(v)) up({ trips: s.trips.map(x => x.id === t.id ? { ...x, start: v, end: x.end < v ? v : x.end } : x) }) }} /></label>
+              <label className="field">Ends<input type="date" value={t.end} min={t.start} onChange={e => { const v = e.target.value; if (isDate(v)) up({ trips: s.trips.map(x => x.id === t.id ? { ...x, end: v < x.start ? x.start : v } : x) }) }} /></label>
+            </div>
+          </div>))}
+        <button className="btn full" onClick={() => up({ trips: [...s.trips, { id: uid(), name: 'New trip', start: sel, end: addD(sel, 6) }] })}>Add a trip starting {short(sel)}</button>
+      </div>
+      {canInstall && <div className="more-group"><h3 className="date-h">Install</h3><button className="btn full" onClick={async () => { const p = window.__bip; if (!p) return; p.prompt(); try { await p.userChoice } catch { /* ignore */ } window.__bip = null; setCanInstall(false) }}>Install this app</button></div>}
+    </>
+    if (sheet.t === 'copy') return <>
+      <p className="small">Copying was blocked here. Select the text below and copy it.</p>
+      <textarea className="copy-box" readOnly value={sheet.text} onFocus={e => e.currentTarget.select()} />
+    </>
+    return null
+  }
+  const titles: Record<string, string> = {
+    add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', copy: 'Your plan as text'
+  }
+
+  const tabs = (wide ? [['day', 'Day'], ['money', 'Money'], ['journal', 'Journal']] : [['day', 'Day'], ['cal', 'Calendar'], ['money', 'Money'], ['journal', 'Journal']]) as [View, string][]
+  const view = ui.view === 'cal' && wide ? 'day' : ui.view
+  const main = view === 'day' ? dayView : view === 'cal' ? calView : view === 'money' ? moneyView : journalView
+
+  return (
+    <div className="app">
+      {masthead}
+      <div style={{ height: headH }} aria-hidden="true" />
+      <div className={wide ? 'panes' : 'one'}>
+        {wide && <aside className="left">{calView}<div className="mini-bill"><p className="mute small">Spent together, {periodName}</p><p className="pen big">{fy(total)}</p><p className="small">{balance}</p></div></aside>}
+        <main className="right">{main}</main>
+      </div>
+      <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+        {tabs.map(([k, l]) => <button key={k} aria-current={view === k ? 'page' : undefined} onClick={() => setUi(u => ({ ...u, view: k, month: k === 'cal' ? sel.slice(0, 7) : u.month }))}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={ICONS[k]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" /></svg>{l}</button>)}
+      </nav>
+
+      <Drawer open={!!sheet} onOpenChange={o => { if (!o) setSheet(null) }} shouldScaleBackground={false}>
+        <DrawerContent className="drawer">
+          <div className="drawer-in">
+            <DrawerTitle className="drawer-t">{sheet ? titles[sheet.t] : ''}</DrawerTitle>
+            <DrawerDescription className="vh">Make your choice, then close this panel.</DrawerDescription>
+            {drawerBody()}
+          </div>
+        </DrawerContent>
+      </Drawer>
+
+      <div className={'toast' + (toast ? ' on' : '') + (sheet ? ' top' : '')} role="status" aria-live="polite">
+        <span>{toast?.m}</span>
+        {toast?.undo && <button onClick={() => { setToast(null); undo() }}>Undo</button>}
+        {toast?.reload && <button onClick={() => location.reload()}>Reload</button>}
+      </div>
+    </div>
+  )
+}

@@ -1,19 +1,18 @@
-/* Offline support: keeps every file of the app on the device.
-   Files are served from the device first, then refreshed in the background
-   whenever there is a connection, so a new version shows on the next launch. */
+/* Offline support: keeps every file of the app on the phone.
+   Files come from the phone first and are refreshed in the background when online.
+   A new version of this file (new CACHE name) is how an update reaches installed apps. */
 const CACHE = 'trip-planner-__VERSION__';
 const FILES = __FILES__;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's short-term cache, so an update never stores an old copy.
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('trip-planner-') && k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('trip-planner-') && k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', e => {
@@ -26,8 +25,8 @@ self.addEventListener('fetch', e => {
     const cache = await caches.open(CACHE);
     const key = isPage ? './index.html' : req;
     const cached = await cache.match(key, { ignoreSearch: isPage });
-    // Pages are always refreshed from index.html itself, so a redirect (such as /app to /app/) is never cached.
-    const fresh = fetch(isPage ? './index.html' : req).then(res => {
+    // Pages are refreshed from index.html itself, so a redirect (like /app to /app/) is never cached.
+    const fresh = fetch(isPage ? './index.html' : req, { cache: 'no-cache' }).then(res => {
       if (res && res.ok && res.type === 'basic') cache.put(key, res.clone());
       return res;
     }).catch(() => null);

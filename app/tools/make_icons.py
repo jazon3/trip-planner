@@ -1,9 +1,9 @@
-"""Draws the app icons: the three-city rail line on the dark signage band."""
+"""Draws the app icons: three stops along a line, in dawn, sky and dusk colours on twilight blue."""
 import sys
 from PIL import Image, ImageDraw
 
-BAND = (19, 21, 24)
-HK, SZ, GZ = (255, 107, 113), (116, 166, 255), (255, 165, 82)
+BAND = (28, 42, 61)  # twilight blue
+HK, SZ, GZ = (243, 207, 169), (163, 200, 240), (212, 201, 246)  # dawn, sky, dusk
 
 def draw(size, inset=1.0, rounded=False):
     S = 1024 * 4  # supersample for smooth edges

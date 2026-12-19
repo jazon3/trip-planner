@@ -1,0 +1,156 @@
+/* Everything the app keeps on the phone: the plan, money, journal and settings.
+   Saved in localStorage under KEY; journal photos are saved in IndexedDB.
+   The first version of the app saved under OLD_KEY: load() moves that plan over. */
+
+export type Item = { id: string; text: string; label: string | null; date: string | null; slot: string | null; line: string; time: string; note: string; local: string }
+export type Label = { id: string; name: string; color: string; tag: string }
+export type Cat = { id: string; name: string; color: string }
+export type Exp = { id: string; date: string; title: string; cat: string | null; amount: number; cur: 'CNY' | 'HKD'; paid: 'a' | 'b'; split: 'equal' | 'payer' | 'other'; settle?: boolean }
+export type Entry = { id: string; date: string; who: 'a' | 'b'; text: string; photos: string[] }
+export type Booking = { id: string; date: string; kind: string; title: string; time: string; code: string }
+export type Trip = { id: string; name: string; start: string; end: string }
+export type Data = {
+  v: 2; items: Item[]; labels: Label[]; dayLabels: Record<string, string>; done: Record<string, boolean>
+  bookings: Booking[]; cats: Cat[]; expenses: Exp[]; names: { a: string; b: string }
+  rate: number; rateStr: string; hkd: number; hkdStr: string; period: 'trip' | 'month' | 'all'
+  journal: Entry[]; trips: Trip[]
+}
+
+export const KEY = 'planner-v2', OLD_KEY = 'china-trip-planner-v1'
+export const SLOT_KEYS = ['am', 'pm', 'eve']
+export const PAL = ['#C0605E', '#3F7CB8', '#B7853F', '#6B7A8F', '#4A978B', '#7B6BB5', '#B2668F', '#4F8FB0']
+export const DEFAULT_LABELS: Label[] = [
+  { id: 'hk', name: 'Hong Kong', color: '#C0605E', tag: 'HK' }, { id: 'sz', name: 'Shenzhen', color: '#3F7CB8', tag: 'SZ' },
+  { id: 'gz', name: 'Guangzhou', color: '#B7853F', tag: 'GZ' }, { id: 'tr', name: 'Travel day', color: '#6B7A8F', tag: 'Travel' }]
+export const DEFAULT_CATS: Cat[] = [
+  { id: 'food', name: 'Food', color: '#C08A4A' }, { id: 'trans', name: 'Transport', color: '#3F7CB8' }, { id: 'shop', name: 'Shopping', color: '#B2668F' },
+  { id: 'fun', name: 'Activities', color: '#4A978B' }, { id: 'stay', name: 'Hotels', color: '#7B6BB5' }]
+
+let seq = 0
+export const uid = () => 'x' + Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 5)
+const p2 = (n: number) => String(n).padStart(2, '0')
+export const iso = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
+export const pd = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) }
+export const addD = (s: string, n: number) => { const d = pd(s); d.setDate(d.getDate() + n); return iso(d) }
+export const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(+pd(s))
+export const tagOf = (n: string) => n.length <= 7 ? n : n.split(/\s+/).map(w => w[0]).join('').slice(0, 3).toUpperCase()
+
+export function blank(): Data {
+  return {
+    v: 2, items: [], labels: DEFAULT_LABELS.map(l => ({ ...l })), dayLabels: {}, done: {}, bookings: [],
+    cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' },
+    rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', period: 'trip', journal: [], trips: []
+  }
+}
+
+const str = (v: unknown, n: number) => typeof v === 'string' ? v.slice(0, n) : ''
+const arr = (v: unknown): any[] => Array.isArray(v) ? v : []
+const color = (v: unknown, f: string) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : f
+
+/* Turn the first version's saved plan ({start, end, items with day numbers}) into this version's data. */
+export function fromOld(o: any): Data | null {
+  if (!o || typeof o !== 'object' || !Array.isArray(o.items) || !isDate(o.start)) return null
+  const d = blank(), start = o.start, end = isDate(o.end) && o.end >= start ? o.end : start
+  for (const i of o.items) {
+    if (!i || typeof i.text !== 'string' || !i.text.trim()) continue
+    const ok = Number.isInteger(i.day) && i.day >= 0 && i.day < 30 && SLOT_KEYS.includes(i.slot)
+    d.items.push({ id: typeof i.id === 'string' && /^[\w-]{1,40}$/.test(i.id) ? i.id : uid(), text: i.text.slice(0, 200), label: ['hk', 'sz', 'gz', 'tr'].includes(i.city) ? i.city : 'tr',
+      date: ok ? addD(start, i.day) : null, slot: ok ? i.slot : null, line: str(i.line, 120), time: str(i.time, 40), note: str(i.note, 1000), local: '' })
+  }
+  d.trips = [{ id: 't1', name: 'China trip', start, end }]
+  // Label each planned day with the city most of its plans are in.
+  const by: Record<string, Record<string, number>> = {}
+  for (const i of d.items) if (i.date && i.label && i.label !== 'tr') { by[i.date] = by[i.date] || {}; by[i.date][i.label] = (by[i.date][i.label] || 0) + 1 }
+  for (const [date, counts] of Object.entries(by)) d.dayLabels[date] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]
+  return d
+}
+
+/* Check data read from storage or a backup file, keeping what is valid and filling in the rest. */
+export function clean(o: any): Data | null {
+  if (!o || typeof o !== 'object' || o.v !== 2) return null
+  const d = blank(), seen = new Set<string>()
+  const id = (v: unknown) => { let x = typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : uid(); if (seen.has(x)) x = uid(); seen.add(x); return x }
+  d.labels = arr(o.labels).filter(l => l && typeof l.name === 'string').map(l => ({ id: id(l.id), name: l.name.slice(0, 40), color: color(l.color, PAL[3]), tag: str(l.tag, 8) || tagOf(l.name) }))
+  if (!d.labels.length && !Array.isArray(o.labels)) d.labels = DEFAULT_LABELS.map(l => ({ ...l }))
+  const lids = new Set(d.labels.map(l => l.id))
+  d.items = arr(o.items).filter(i => i && typeof i.text === 'string' && i.text.trim()).slice(0, 2000).map(i => {
+    const dated = isDate(i.date) && SLOT_KEYS.includes(i.slot)
+    return { id: id(i.id), text: i.text.slice(0, 200), label: lids.has(i.label) ? i.label : null, date: dated ? i.date : null, slot: dated ? i.slot : null, line: str(i.line, 120), time: str(i.time, 40), note: str(i.note, 1000), local: str(i.local, 120) }
+  })
+  for (const [k, v] of Object.entries(o.dayLabels || {})) if (isDate(k) && lids.has(v as string)) d.dayLabels[k] = v as string
+  for (const [k, v] of Object.entries(o.done || {})) if (v === true) d.done[k] = true
+  d.bookings = arr(o.bookings).filter(b => b && isDate(b.date) && typeof b.title === 'string').map(b => ({ id: id(b.id), date: b.date, kind: str(b.kind, 20) || 'Other', title: b.title.slice(0, 120), time: str(b.time, 40), code: str(b.code, 60) }))
+  d.cats = arr(o.cats).filter(c => c && typeof c.name === 'string').map(c => ({ id: id(c.id), name: c.name.slice(0, 40), color: color(c.color, PAL[0]) }))
+  if (!d.cats.length && !Array.isArray(o.cats)) d.cats = DEFAULT_CATS.map(c => ({ ...c }))
+  d.expenses = arr(o.expenses).filter(e => e && isDate(e.date) && typeof e.amount === 'number' && isFinite(e.amount) && e.amount > 0).map(e => ({
+    id: id(e.id), date: e.date, title: str(e.title, 120), cat: typeof e.cat === 'string' ? e.cat : null, amount: Math.round(e.amount * 100) / 100,
+    cur: e.cur === 'HKD' ? 'HKD' : 'CNY', paid: e.paid === 'b' ? 'b' : 'a', split: ['equal', 'payer', 'other'].includes(e.split) ? e.split : 'equal', ...(e.settle ? { settle: true } : {}) }))
+  d.names = { a: str(o.names?.a, 30) || 'You', b: str(o.names?.b, 30) || 'Girlfriend' }
+  const num = (v: unknown, f: number) => typeof v === 'number' && v > 0 && isFinite(v) ? v : f
+  d.rate = num(o.rate, 7.1); d.rateStr = str(o.rateStr, 12) || String(d.rate)
+  d.hkd = num(o.hkd, 7.8); d.hkdStr = str(o.hkdStr, 12) || String(d.hkd)
+  d.period = ['trip', 'month', 'all'].includes(o.period) ? o.period : 'trip'
+  d.journal = arr(o.journal).filter(j => j && isDate(j.date)).map(j => ({ id: id(j.id), date: j.date, who: j.who === 'b' ? 'b' : 'a', text: str(j.text, 5000), photos: arr(j.photos).filter(p => typeof p === 'string').slice(0, 24) }))
+  d.trips = arr(o.trips).filter(t => t && isDate(t.start) && isDate(t.end)).map(t => ({ id: id(t.id), name: str(t.name, 60) || 'Trip', start: t.start, end: t.end >= t.start ? t.end : t.start }))
+  return d
+}
+
+export function load(): { data: Data; note: string } {
+  let raw: string | null = null
+  try { raw = localStorage.getItem(KEY) } catch { return { data: blank(), note: 'This browser is blocking storage, so changes won’t be kept.' } }
+  if (raw) { try { const d = clean(JSON.parse(raw)); if (d) return { data: d, note: '' } } catch { /* fall through */ } }
+  try {
+    const old = localStorage.getItem(OLD_KEY)
+    if (old) { const d = fromOld(JSON.parse(old)); if (d) { save(d); return { data: d, note: `Your plan moved over: ${d.items.length} ideas.` } } }
+  } catch { /* nothing to move */ }
+  return { data: blank(), note: '' }
+}
+
+export function save(d: Data): boolean {
+  try { localStorage.setItem(KEY, JSON.stringify(d)); return true } catch { return false }
+}
+
+/* ---------- journal photos, in IndexedDB ---------- */
+let dbp: Promise<IDBDatabase> | null = null
+function db(): Promise<IDBDatabase> {
+  if (!dbp) dbp = new Promise((res, rej) => { const r = indexedDB.open('planner-photos', 1); r.onupgradeneeded = () => r.result.createObjectStore('photos'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  return dbp
+}
+const tx = async <T,>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) => { const d = await db(); return new Promise<T>((res, rej) => { const r = f(d.transaction('photos', mode).objectStore('photos')); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }) }
+export const putPhoto = async (blob: Blob, id = uid()) => { await tx('readwrite', s => s.put(blob, id)); return id }
+export const getPhoto = (id: string) => tx<Blob | undefined>('readonly', s => s.get(id))
+export const delPhoto = (id: string) => tx('readwrite', s => s.delete(id))
+export const allPhotoKeys = () => tx<IDBValidKey[]>('readonly', s => s.getAllKeys())
+
+/* Shrink a photo to at most 1600px on its long side, as a JPEG, so the journal doesn't fill the phone. */
+export async function compress(file: File): Promise<Blob> {
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k)
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+    return await new Promise<Blob>((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('no blob')), 'image/jpeg', 0.82))
+  } catch { return file }
+}
+const toDataURL = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = () => rej(r.error); r.readAsDataURL(b) })
+
+/* ---------- backup files ---------- */
+export async function makeBackup(d: Data): Promise<string> {
+  const photos: Record<string, string> = {}
+  for (const j of d.journal) for (const p of j.photos) { try { const b = await getPhoto(p); if (b) photos[p] = await toDataURL(b) } catch { /* skip a photo that can't be read */ } }
+  return JSON.stringify({ app: 'planner', v: 2, saved: new Date().toISOString(), data: d, photos })
+}
+
+/* Read a backup from this version, or from the first version of the app (its plan is moved over). */
+export async function readBackup(text: string): Promise<Data | null> {
+  let o: any; try { o = JSON.parse(text) } catch { return null }
+  if (o && o.v === 2 && o.data) {
+    const d = clean(o.data); if (!d) return null
+    for (const [id, url] of Object.entries(o.photos || {})) {
+      if (typeof url !== 'string' || !url.startsWith('data:image/')) continue
+      try { await putPhoto(await (await fetch(url)).blob(), id) } catch { /* skip */ }
+    }
+    return d
+  }
+  const plan = o && typeof o === 'object' && o.plan && typeof o.plan === 'object' ? o.plan : o
+  return fromOld(plan)
+}

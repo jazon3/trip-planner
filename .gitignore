@@ -3,3 +3,5 @@ __pycache__/
 seed.json
 *.plan.json
 china-trip-plan*.json
+app/node_modules/
+app/dist/
