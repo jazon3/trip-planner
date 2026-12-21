@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
-import { type Data, type Item, type Exp, type Entry, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, readBackup, allPhotoKeys, delPhoto, slotColor, freeSlot } from './store'
+import { type Data, type Item, type Exp, type Entry, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, readBackup, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
 
 /* ---------- words and numbers ---------- */
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -20,6 +20,10 @@ const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 type View = 'day' | 'cal' | 'money' | 'journal'
 type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
+
+/* Panels opened from another panel go back to it; the rest close. */
+const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'edit' ? { t: 'detail', id: s.id } : null
+const depthOf = (s: Sheet) => !s ? 0 : parentOf(s) ? 2 : 1
 
 /* ---------- small pieces ---------- */
 /* A different stamp for each finished item: same item, same stamp, every time. */
@@ -106,10 +110,33 @@ export default function App() {
   const [compact, setCompact] = useState(false), [headH, setHeadH] = useState(0), head = useRef<HTMLElement>(null)
   const [canInstall, setCanInstall] = useState(!!window.__bip)
   const tt = useRef<any>(0), strip = useRef<HTMLDivElement>(null), touch = useRef({ x: 0, y: 0 }), fileIn = useRef<HTMLInputElement>(null)
-  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as Cur, newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', jText: '', jPhotos: [] as { id: string; url: string }[], bKind: 'Train', bTitle: '', bTime: '', bCode: '', budA: '', budB: '' })
+  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as Cur, newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', bKind: 'Train', bTitle: '', bTime: '', bCode: '', budA: '', budB: '' })
   const dd = (p: Partial<typeof d>) => setD(o => ({ ...o, ...p }))
   const [ed, setEd] = useState<Item | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(loadDrafts)
+  useEffect(() => { saveDrafts(drafts) }, [drafts])
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
+
+  /* ---------- the phone's back button and gesture ---------- */
+  // Each open panel is a step in the browser's history, so going back closes the panel, not the app.
+  const steps = useRef(0)
+  useEffect(() => {
+    history.scrollRestoration = 'manual'
+    if (history.state?.panel) history.go(-history.state.panel) // reloaded with a panel open
+    const f = (e: PopStateEvent) => {
+      const at = e.state?.panel || 0
+      if (at === steps.current) return
+      if (at > steps.current) { history.go(steps.current - at); return } // forward to a panel that's gone
+      steps.current = at
+      setSheet(cur => { let x = cur; while (depthOf(x) > at) x = parentOf(x); return x })
+    }
+    addEventListener('popstate', f); return () => removeEventListener('popstate', f)
+  }, [])
+  useEffect(() => {
+    const want = depthOf(sheet)
+    if (want < steps.current) { const n = steps.current - want; steps.current = want; history.go(-n) }
+    else while (steps.current < want) history.pushState({ panel: ++steps.current }, '')
+  }, [sheet])
 
   /* ---------- saving and undo ---------- */
   const say = (m: string, opt: { undo?: boolean; reload?: boolean } = {}) => { clearTimeout(tt.current); setToast({ m, ...opt }); tt.current = setTimeout(() => setToast(null), opt.undo ? 6000 : opt.reload ? 15000 : 2600) }
@@ -130,7 +157,7 @@ export default function App() {
     return () => { removeEventListener('bip-ready', bip); removeEventListener('app-updated', upd) }
   }, [])
   useEffect(() => { // tidy away photos from deleted journal entries, a while after opening
-    const t = setTimeout(async () => { try { const used = new Set(s.journal.flatMap(j => j.photos)); for (const k of await allPhotoKeys()) if (!used.has(String(k))) await delPhoto(String(k)) } catch { /* not important */ } }, 20000)
+    const t = setTimeout(async () => { try { const used = new Set([...s.journal, ...Object.values(loadDrafts())].flatMap(j => j.photos)); for (const k of await allPhotoKeys()) if (!used.has(String(k)) && !urls.has(String(k))) await delPhoto(String(k)) } catch { /* not important */ } }, 20000)
     return () => clearTimeout(t)
   }, [s.journal])
   useEffect(() => {
@@ -173,8 +200,8 @@ export default function App() {
 
   // money
   // Money is kept in the currency it was paid in and shown in US dollars, converted live with the rates in Settings.
-  const per = (c: Cur) => c === 'CNY' ? s.rate : c === 'HKD' ? s.hkd : c === 'MOP' ? s.mop : 1
-  const toU = (e: Exp) => e.amount / (per(e.cur) || 1)
+  const per = (c: Cur) => rateOf(s, c)
+  const toU = (e: Exp) => e.amount / (e.fx || per(e.cur))
   const share = (e: Exp) => { const a = toU(e), o = e.paid === 'a' ? 'b' : 'a'; return (e.split === 'equal' ? { a: a / 2, b: a / 2 } : e.split === 'payer' ? { [e.paid]: a, [o]: 0 } : { [e.paid]: 0, [o]: a }) as { a: number; b: number } }
   const period = s.period === 'trip' && !curTrip ? 'month' : s.period
   const inPer = (e: Exp) => period === 'all' ? true : period === 'trip' ? !!curTrip && e.date >= curTrip.start && e.date <= curTrip.end : e.date.slice(0, 7) === sel.slice(0, 7)
@@ -211,8 +238,11 @@ export default function App() {
   const expDates = [...new Set(s.expenses.filter(inPer).map(e => e.date))].sort().reverse()
   const splitText = (e: Exp) => e.settle ? `${who(e.paid)} paid ${obj(who(e.paid === 'a' ? 'b' : 'a'))} back` : `${who(e.paid)} paid, ` + (e.split === 'equal' ? 'split 50/50' : e.split === 'payer' ? `just for ${obj(who(e.paid))}` : `for ${obj(who(e.paid === 'a' ? 'b' : 'a'))}`)
   const daySpent = s.expenses.filter(e => !e.settle && e.date === sel).reduce((n, e) => n + toU(e), 0)
-  const amt = parseFloat(d.amount.replace(/,/g, '')) || 0, amtU = amt / (per(d.cur) || 1)
+  const amt = parseFloat(d.amount.replace(/,/g, '')) || 0, amtU = amt / per(d.cur)
   const dayJ = s.journal.filter(j => j.date === sel)
+  const jd: Draft = drafts[sel] || { who: d.jWho, text: '', photos: [] }, hasDraft = !!(jd.text.trim() || jd.photos.length)
+  const setJd = (date: string, f: (x: Draft) => Draft) => setDrafts(o => ({ ...o, [date]: f(o[date] || { who: d.jWho, text: '', photos: [] }) }))
+  const dropDraft = (date: string) => setDrafts(o => { const { [date]: _gone, ...rest } = o; return rest })
 
   // calendar
   const [cy, cm] = ui.month.split('-').map(Number), firstDay = new Date(cy, cm - 1, 1), startIso = addD(iso(firstDay), -firstDay.getDay())
@@ -229,7 +259,13 @@ export default function App() {
     up({ expenses: [...s.expenses, { id: uid(), date: sel, title: d.title.trim() || C(d.cat).name, cat: d.cat || null, amount: Math.round(amt * 100) / 100, cur: d.cur, paid: d.paid, split: d.split }] })
     setSheet(null); say(`Logged ${inCur(d.cur, amt)}${d.cur === 'USD' ? '' : `, about ${fd(amtU)}`}`)
   }
-  const settle = () => act({ expenses: [...s.expenses, { id: uid(), date: today, title: 'Settled up', cat: null, amount: Math.round(Math.abs(owe) * 100) / 100, cur: 'USD', paid: owe > 0 ? 'b' : 'a', split: 'other', settle: true }] }, 'Settled up. You’re all square.')
+  const settle = () => { const id = uid(), lock = (e: Exp): Exp => e.fx ? e : { ...e, fx: per(e.cur), lockedBy: id }; act({ expenses: [...s.expenses.map(lock), lock({ id, date: today, title: 'Settled up', cat: null, amount: Math.round(Math.abs(owe) * 100) / 100, cur: 'USD', paid: owe > 0 ? 'b' : 'a', split: 'other', settle: true })] }, 'Settled up. You’re all square.') }
+  // Deleting a settle-up frees the rates it locked, unless a later settle-up still covers those expenses.
+  const dropExpense = (e: Exp) => {
+    const later = e.settle ? s.expenses.slice(s.expenses.indexOf(e) + 1).find(x => x.settle) : undefined
+    const free = (x: Exp): Exp => { if (!e.settle || x.lockedBy !== e.id) return x; if (later) return { ...x, lockedBy: later.id }; const { fx: _f, lockedBy: _l, ...rest } = x; return rest }
+    act({ expenses: s.expenses.filter(z => z.id !== e.id).map(free) }, 'Expense deleted')
+  }
   const place = (b: Item, slot: string) => { up({ items: s.items.map(x => x.id === b.id ? { ...x, date: sel, slot } : x) }); setSheet(null); say(`Added to ${slotName(slot).toLowerCase()}`) }
   const toggle = (id: string) => { const done = { ...s.done }; if (done[id]) delete done[id]; else done[id] = true; up({ done }) }
   const openEdit = (it: Item) => { setEd({ ...it }); setSheet({ t: 'edit', id: it.id }) }
@@ -359,7 +395,7 @@ export default function App() {
 
       <div className="foot-cells">
         <button className="cell" onClick={openExpense}><span className="mute small">Spent this day</span><span className="pen big">{fd(daySpent)}</span><span className="mute small">{daySpent ? 'In US dollars' : 'Nothing yet'}</span><span className="act-t">Add expense</span></button>
-        <button className="cell" onClick={() => { dd({ jText: '', jPhotos: [] }); setSheet({ t: 'journal' }) }}><span className="mute small">Journal</span><span className="pen big">{dayJ.length ? `${dayJ.length} entr${dayJ.length === 1 ? 'y' : 'ies'}` : 'Not yet'}</span><span className="mute small">{dayJ.length ? 'Tap to add another' : 'Photos and a line or two'}</span><span className="act-t">Write about this day</span></button>
+        <button className="cell" onClick={() => setSheet({ t: 'journal' })}><span className="mute small">Journal</span><span className="pen big">{dayJ.length ? `${dayJ.length} entr${dayJ.length === 1 ? 'y' : 'ies'}` : 'Not yet'}</span><span className="mute small">{hasDraft ? 'You have an unfinished entry' : dayJ.length ? 'Tap to add another' : 'Photos and a line or two'}</span><span className="act-t">Write about this day</span></button>
       </div>
       <button className="add-line wide" onClick={() => { dd({ bTitle: '', bTime: '', bCode: '' }); setSheet({ t: 'booking' }) }}>Add a booking: train, flight or hotel</button>
       {!wide && <p className="mute small center">Swipe sideways to change day</p>}
@@ -437,7 +473,7 @@ export default function App() {
             <div key={e.id} className="exp">
               <span className="grow"><span className="pen">{e.settle ? 'Settled up' : e.title}</span><span className="mute small">{(e.settle ? '' : C(e.cat).name + ', ') + splitText(e)}</span></span>
               <span className="num-col"><span className="pen num">{fd(toU(e))}</span>{e.cur !== 'USD' && <span className="mute small num">{inCur(e.cur, e.amount)}</span>}</span>
-              <button className="x" aria-label={`Delete ${e.title}`} onClick={() => act({ expenses: s.expenses.filter(z => z.id !== e.id) }, 'Expense deleted')}><X /></button>
+              <button className="x" aria-label={`Delete ${e.title}`} onClick={() => dropExpense(e)}><X /></button>
             </div>))}
         </div>))}
 
@@ -450,7 +486,7 @@ export default function App() {
           <label>HK dollars for 1 US dollar<input inputMode="decimal" value={s.hkdStr} onChange={e => { const n = parseFloat(e.target.value); up({ hkdStr: e.target.value, hkd: n > 0 ? n : s.hkd }) }} /></label>
           <label>Macau patacas for 1 US dollar<input inputMode="decimal" value={s.mopStr} onChange={e => { const n = parseFloat(e.target.value); up({ mopStr: e.target.value, mop: n > 0 ? n : s.mop }) }} /></label>
         </div>
-        <p className="mute small">Everything converts to US dollars with these rates, and changing one updates every total right away. 7.10 RMB is only a starting guess, so put in the real rate before you go: the app works offline and can't look it up. The Hong Kong dollar is pegged to the US dollar between 7.75 and 7.85, and the pataca is pegged to the Hong Kong dollar (HK$1 = MOP 1.03), so 7.80 and 8.03 stay close.</p>
+        <p className="mute small">Everything converts to US dollars with these rates, and changing one updates the totals right away. Anything you've already settled up keeps the rate it was settled at. 7.10 RMB is only a starting guess, so put in the real rate before you go: the app works offline and can't look it up. The Hong Kong dollar is pegged to the US dollar between 7.75 and 7.85, and the pataca is pegged to the Hong Kong dollar (HK$1 = MOP 1.03), so 7.80 and 8.03 stay close.</p>
       </div>
     </section>
   )
@@ -458,7 +494,7 @@ export default function App() {
   /* ---------- Journal ---------- */
   const journalView = (
     <section className="journal" aria-label="Journal">
-      <button className="btn primary full" onClick={() => { dd({ jText: '', jPhotos: [] }); setSheet({ t: 'journal' }) }}>Write about {short(sel)}</button>
+      <button className="btn primary full" onClick={() => setSheet({ t: 'journal' })}>{hasDraft ? 'Finish writing about' : 'Write about'} {short(sel)}</button>
       {!s.journal.length && <div className="empty"><p className="pen big">Your days, in your own words</p><p>At the end of a day, add a few photos and a line or two. You can each write your own entry. Everything stays on this phone, even offline, so save a backup from More now and then.</p></div>}
       {[...new Set(s.journal.map(j => j.date))].sort().reverse().map(x => (
         <div key={x}>
@@ -550,17 +586,18 @@ export default function App() {
       <button className="btn full" onClick={() => setSheet(sheet.back ? { t: 'expense' } : null)}>Done</button>
     </>
     if (sheet.t === 'journal') return <>
-      {choose(d.jWho, [['a', nA], ['b', nB]], v => dd({ jWho: v }), 'Who is writing')}
-      <label className="field">What happened today?<textarea value={d.jText} placeholder="Best thing we ate, what made us laugh" onChange={e => dd({ jText: e.target.value })} /></label>
+      {choose(jd.who, [['a', nA], ['b', nB]], v => { dd({ jWho: v }); setJd(sel, x => ({ ...x, who: v })) }, 'Who is writing')}
+      <label className="field">What happened today?<textarea value={jd.text} placeholder="Best thing we ate, what made us laugh" onChange={e => { const v = e.target.value; setJd(sel, x => ({ ...x, text: v })) }} /></label>
       <label className="btn full dashed">Add photos<input type="file" accept="image/*" multiple className="vh" onChange={async e => {
         const files = [...(e.target.files || [])].slice(0, 12); e.target.value = ''; if (!files.length) return
         say(`Adding ${files.length} photo${files.length > 1 ? 's' : ''}…`)
         const added: { id: string; url: string }[] = []
         for (const f of files) { try { const b = await compress(f); const id = await putPhoto(b); const url = URL.createObjectURL(b); urls.set(id, url); added.push({ id, url }) } catch { say('A photo couldn’t be saved. The phone may be out of space.') } }
-        setD(o => ({ ...o, jPhotos: [...o.jPhotos, ...added] })); setToast(null)
+        setJd(sel, x => ({ ...x, photos: [...x.photos, ...added.map(a => a.id)] })); setToast(null)
       }} /></label>
-      {!!d.jPhotos.length && <div className="photos">{d.jPhotos.map(p => <img key={p.id} src={p.url} alt="Photo to add" />)}</div>}
-      <button className="btn primary full" onClick={() => { if (!d.jText.trim() && !d.jPhotos.length) { say('Write something or add a photo'); return } up({ journal: [...s.journal, { id: uid(), date: sel, who: d.jWho, text: d.jText.trim(), photos: d.jPhotos.map(p => p.id) } as Entry] }); setSheet(null); say('Saved to your journal') }}>Save entry</button>
+      {!!jd.photos.length && <div className="photos">{jd.photos.map(p => <Photo key={p} id={p} alt="Photo to add" />)}</div>}
+      <button className="btn primary full" onClick={() => { if (!hasDraft) { say('Write something or add a photo'); return } up({ journal: [...s.journal, { id: uid(), date: sel, who: jd.who, text: jd.text.trim(), photos: jd.photos } as Entry] }); dropDraft(sel); setSheet(null); say('Saved to your journal') }}>Save entry</button>
+      {hasDraft && <><p className="mute small">You can close this and finish later. What you've written is kept.</p><button className="link" onClick={() => { if (confirm('Throw away this unfinished entry?')) { dropDraft(sel); setSheet(null) } }}>Throw it away</button></>}
     </>
     if (sheet.t === 'booking') return <>
       {choose(d.bKind, [['Train', 'Train'], ['Flight', 'Flight'], ['Hotel', 'Hotel'], ['Other', 'Other']], v => dd({ bKind: v }), 'Kind of booking')}

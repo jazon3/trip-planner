@@ -10,7 +10,9 @@ export type Cur = 'CNY' | 'HKD' | 'MOP' | 'USD'
 export const CURS: Cur[] = ['CNY', 'HKD', 'MOP', 'USD']
 /* Budgets are in US dollars (cur: 'USD'). The first budgets were in RMB; clean() converts those. */
 export type Budget = { a: number | null; b: number | null; cur?: 'USD' }
-export type Exp = { id: string; date: string; title: string; cat: string | null; amount: number; cur: Cur; paid: 'a' | 'b'; split: 'equal' | 'payer' | 'other'; settle?: boolean }
+export type Exp = { id: string; date: string; title: string; cat: string | null; amount: number; cur: Cur; paid: 'a' | 'b'; split: 'equal' | 'payer' | 'other'; settle?: boolean
+  /* Once settled up, an expense keeps the rate it was settled at (fx, per US dollar), so a later rate change can't reopen the debt. */
+  fx?: number; lockedBy?: string }
 export type Entry = { id: string; date: string; who: 'a' | 'b'; text: string; photos: string[] }
 export type Booking = { id: string; date: string; kind: string; title: string; time: string; code: string }
 export type Trip = { id: string; name: string; start: string; end: string }
@@ -42,6 +44,8 @@ export const pd = (s: string) => { const [y, m, d] = s.split('-').map(Number); r
 export const addD = (s: string, n: number) => { const d = pd(s); d.setDate(d.getDate() + n); return iso(d) }
 export const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(+pd(s))
 export const tagOf = (n: string) => n.length <= 7 ? n : n.split(/\s+/).map(w => w[0]).join('').slice(0, 3).toUpperCase()
+
+export const rateOf = (d: Data, c: Cur) => (c === 'CNY' ? d.rate : c === 'HKD' ? d.hkd : c === 'MOP' ? d.mop : 1) || 1
 
 export function blank(): Data {
   return {
@@ -98,12 +102,16 @@ export function clean(o: any): Data | null {
   if (!d.cats.length && !Array.isArray(o.cats)) d.cats = DEFAULT_CATS.map(c => ({ ...c }))
   d.expenses = arr(o.expenses).filter(e => e && isDate(e.date) && typeof e.amount === 'number' && isFinite(e.amount) && e.amount > 0).map(e => ({
     id: id(e.id), date: e.date, title: str(e.title, 120), cat: typeof e.cat === 'string' ? e.cat : null, amount: Math.round(e.amount * 100) / 100,
-    cur: CURS.includes(e.cur) ? e.cur : 'CNY', paid: e.paid === 'b' ? 'b' : 'a', split: ['equal', 'payer', 'other'].includes(e.split) ? e.split : 'equal', ...(e.settle ? { settle: true } : {}) }))
+    cur: CURS.includes(e.cur) ? e.cur : 'CNY', paid: e.paid === 'b' ? 'b' : 'a', split: ['equal', 'payer', 'other'].includes(e.split) ? e.split : 'equal', ...(e.settle ? { settle: true } : {}),
+    ...(typeof e.fx === 'number' && isFinite(e.fx) && e.fx > 0 && typeof e.lockedBy === 'string' ? { fx: e.fx, lockedBy: e.lockedBy } : {}) }))
   d.names = { a: str(o.names?.a, 30) || 'You', b: str(o.names?.b, 30) || 'Girlfriend' }
   const num = (v: unknown, f: number) => typeof v === 'number' && v > 0 && isFinite(v) ? v : f
   d.rate = num(o.rate, 7.1); d.rateStr = str(o.rateStr, 12) || String(d.rate)
   d.hkd = num(o.hkd, 7.8); d.hkdStr = str(o.hkdStr, 12) || String(d.hkd)
   d.mop = num(o.mop, 8.03); d.mopStr = str(o.mopStr, 12) || String(d.mop)
+  // Debts settled before rates were locked: lock them now, at the current rates.
+  let by = ''
+  for (let i = d.expenses.length - 1; i >= 0; i--) { const e = d.expenses[i]; if (e.settle) by = e.id; if (by && !e.fx) d.expenses[i] = { ...e, fx: rateOf(d, e.cur), lockedBy: by } }
   d.period = ['trip', 'month', 'all'].includes(o.period) ? o.period : 'trip'
   d.journal = arr(o.journal).filter(j => j && isDate(j.date)).map(j => ({ id: id(j.id), date: j.date, who: j.who === 'b' ? 'b' : 'a', text: str(j.text, 5000), photos: arr(j.photos).filter(p => typeof p === 'string').slice(0, 24) }))
   for (const [k, v] of Object.entries(o.budgets || {})) {
@@ -126,6 +134,19 @@ export function load(): { data: Data; note: string } {
   } catch { /* nothing to move */ }
   return { data: blank(), note: '' }
 }
+
+/* Journal entries still being written, by day. Kept apart from the plan so closing the panel, or the app, never loses one. */
+export type Draft = { who: 'a' | 'b'; text: string; photos: string[] }
+const DRAFTS = 'planner-journal-drafts'
+export function loadDrafts(): Record<string, Draft> {
+  const out: Record<string, Draft> = {}
+  try {
+    for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(DRAFTS) || '{}') as Record<string, any>))
+      if (isDate(k) && v) out[k] = { who: v.who === 'b' ? 'b' : 'a', text: str(v.text, 5000), photos: arr(v.photos).filter(p => typeof p === 'string') }
+  } catch { /* no drafts */ }
+  return out
+}
+export function saveDrafts(d: Record<string, Draft>) { try { localStorage.setItem(DRAFTS, JSON.stringify(d)) } catch { /* storage full: save() says so */ } }
 
 export function save(d: Data): boolean {
   try { localStorage.setItem(KEY, JSON.stringify(d)); return true } catch { return false }
