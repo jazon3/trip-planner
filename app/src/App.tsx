@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
-import { type Data, type Item, type Exp, type Entry, type Trip, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, readBackup, allPhotoKeys, delPhoto, slotColor, freeSlot } from './store'
+import { type Data, type Item, type Exp, type Entry, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, readBackup, allPhotoKeys, delPhoto, slotColor, freeSlot } from './store'
 
 /* ---------- words and numbers ---------- */
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -10,7 +10,9 @@ const short = (s: string) => { const d = pd(s); return `${WD[d.getDay()]} ${d.ge
 const long = (s: string) => { const d = pd(s); return `${WDL[d.getDay()]} ${d.getDate()} ${MONL[d.getMonth()]}` }
 const money = (sym: string, n: number) => { n = Math.round(n * 100) / 100; return sym + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) }
 const fy = (n: number) => money('¥', n), fh = (n: number) => money('HK$', n)
-const fd = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const fd = (n: number) => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const inCur = (c: string, n: number) => c === 'CNY' ? money('¥', n) : c === 'HKD' ? money('HK$', n) : c === 'MOP' ? money('MOP ', n) : fd(n)
+const CUR_NAME: Record<string, string> = { CNY: 'RMB (¥)', HKD: 'Hong Kong dollars (HK$)', MOP: 'Macau patacas (MOP)', USD: 'US dollars ($)' }
 const SLOTS: [string, string][] = [['am', 'Morning'], ['pm', 'Afternoon'], ['eve', 'Evening']]
 const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])[1]
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
@@ -104,7 +106,7 @@ export default function App() {
   const [compact, setCompact] = useState(false), [headH, setHeadH] = useState(0), head = useRef<HTMLElement>(null)
   const [canInstall, setCanInstall] = useState(!!window.__bip)
   const tt = useRef<any>(0), strip = useRef<HTMLDivElement>(null), touch = useRef({ x: 0, y: 0 }), fileIn = useRef<HTMLInputElement>(null)
-  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as 'CNY' | 'HKD', newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', jText: '', jPhotos: [] as { id: string; url: string }[], bKind: 'Train', bTitle: '', bTime: '', bCode: '', budA: '', budB: '' })
+  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as Cur, newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', jText: '', jPhotos: [] as { id: string; url: string }[], bKind: 'Train', bTitle: '', bTime: '', bCode: '', budA: '', budB: '' })
   const dd = (p: Partial<typeof d>) => setD(o => ({ ...o, ...p }))
   const [ed, setEd] = useState<Item | null>(null)
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
@@ -170,22 +172,23 @@ export default function App() {
   }
 
   // money
-  const toY = (e: Exp) => e.cur === 'HKD' ? e.amount * (s.rate || 1) / (s.hkd || 1) : e.amount
-  const usd = (y: number) => fd(y / (s.rate || 1))
-  const share = (e: Exp) => { const a = toY(e), o = e.paid === 'a' ? 'b' : 'a'; return (e.split === 'equal' ? { a: a / 2, b: a / 2 } : e.split === 'payer' ? { [e.paid]: a, [o]: 0 } : { [e.paid]: 0, [o]: a }) as { a: number; b: number } }
+  // Money is kept in the currency it was paid in and shown in US dollars, converted live with the rates in Settings.
+  const per = (c: Cur) => c === 'CNY' ? s.rate : c === 'HKD' ? s.hkd : c === 'MOP' ? s.mop : 1
+  const toU = (e: Exp) => e.amount / (per(e.cur) || 1)
+  const share = (e: Exp) => { const a = toU(e), o = e.paid === 'a' ? 'b' : 'a'; return (e.split === 'equal' ? { a: a / 2, b: a / 2 } : e.split === 'payer' ? { [e.paid]: a, [o]: 0 } : { [e.paid]: 0, [o]: a }) as { a: number; b: number } }
   const period = s.period === 'trip' && !curTrip ? 'month' : s.period
   const inPer = (e: Exp) => period === 'all' ? true : period === 'trip' ? !!curTrip && e.date >= curTrip.start && e.date <= curTrip.end : e.date.slice(0, 7) === sel.slice(0, 7)
   const periodName = period === 'trip' ? curTrip!.name : period === 'month' ? `${MONL[selD.getMonth()]} ${selD.getFullYear()}` : 'all time'
   const spend = s.expenses.filter(e => !e.settle && inPer(e))
-  const total = spend.reduce((n, e) => n + toY(e), 0)
+  const total = spend.reduce((n, e) => n + toU(e), 0)
   const owe = s.expenses.reduce((n, e) => { const x = share(e), other = e.paid === 'a' ? 'b' : 'a'; return n + (e.paid === 'a' ? x[other] : -x[other]) }, 0)
   const nA = s.names.a.trim() || 'You', nB = s.names.b.trim() || 'Her'
   const isYou = (n: string) => n.toLowerCase() === 'you'
   const who = (k: 'a' | 'b') => k === 'a' ? nA : nB
   const owes = (n: string) => isYou(n) ? 'owe' : 'owes', poss = (n: string) => isYou(n) ? 'Your' : n + "'s", obj = (n: string) => isYou(n) ? 'you' : n
   const square = Math.abs(owe) < .005
-  const balance = square ? 'You’re all square' : owe > 0 ? `${nB} ${owes(nB)} ${obj(nA)} ${fy(owe)}` : `${nA} ${owes(nA)} ${obj(nB)} ${fy(-owe)}`
-  const catTot: Record<string, number> = {}; spend.forEach(e => { const k = e.cat || ''; catTot[k] = (catTot[k] || 0) + toY(e) })
+  const balance = square ? 'You’re all square' : owe > 0 ? `${nB} ${owes(nB)} ${obj(nA)} ${fd(owe)}` : `${nA} ${owes(nA)} ${obj(nB)} ${fd(-owe)}`
+  const catTot: Record<string, number> = {}; spend.forEach(e => { const k = e.cat || ''; catTot[k] = (catTot[k] || 0) + toU(e) })
   const maxC = Math.max(1, ...Object.values(catTot))
   const catRows = Object.keys(catTot).sort((a, b) => catTot[b] - catTot[a])
   // budgets: each of you has your own, for the trip in view or for every month
@@ -203,12 +206,12 @@ export default function App() {
     if (!pick) return ''
     const sl = pick.w === 'a' ? sA : sB, x = sl.find(y => y.key === pick.k), all = sl.reduce((n, y) => n + y.value, 0)
     if (!x) return ''
-    return `${poss(who(pick.w))} ${x.name.toLowerCase()}: ${fy(x.value)}, ${usd(x.value)}, ${all ? Math.round(x.value / all * 100) : 0}% of ${isYou(who(pick.w)) ? 'your' : 'her'} spending`
+    return `${poss(who(pick.w))} ${x.name.toLowerCase()}: ${fd(x.value)}, ${all ? Math.round(x.value / all * 100) : 0}% of ${isYou(who(pick.w)) ? 'your' : 'her'} spending`
   })()
   const expDates = [...new Set(s.expenses.filter(inPer).map(e => e.date))].sort().reverse()
   const splitText = (e: Exp) => e.settle ? `${who(e.paid)} paid ${obj(who(e.paid === 'a' ? 'b' : 'a'))} back` : `${who(e.paid)} paid, ` + (e.split === 'equal' ? 'split 50/50' : e.split === 'payer' ? `just for ${obj(who(e.paid))}` : `for ${obj(who(e.paid === 'a' ? 'b' : 'a'))}`)
-  const daySpent = s.expenses.filter(e => !e.settle && e.date === sel).reduce((n, e) => n + toY(e), 0)
-  const amt = parseFloat(d.amount.replace(/,/g, '')) || 0, amtY = d.cur === 'HKD' ? amt * (s.rate || 1) / (s.hkd || 1) : amt
+  const daySpent = s.expenses.filter(e => !e.settle && e.date === sel).reduce((n, e) => n + toU(e), 0)
+  const amt = parseFloat(d.amount.replace(/,/g, '')) || 0, amtU = amt / (per(d.cur) || 1)
   const dayJ = s.journal.filter(j => j.date === sel)
 
   // calendar
@@ -218,13 +221,15 @@ export default function App() {
   const tripStats = (t: Trip) => { let empty = 0, n = 0; for (let x = t.start; x <= t.end; x = addD(x, 1)) { n++; if (!s.items.some(i => i.date === x)) empty++ } return { empty, days: n, planned: s.items.filter(i => i.date && i.date >= t.start && i.date <= t.end).length } }
 
   /* ---------- actions ---------- */
-  const openExpense = () => { dd({ amount: '', title: '', cat: d.cat && s.cats.some(c => c.id === d.cat) ? d.cat : (s.cats[0]?.id || ''), cur: lid === 'hk' ? 'HKD' : 'CNY' }); setSheet({ t: 'expense' }) }
+  const openExpense = () => { dd({ amount: '', title: '', cat: d.cat && s.cats.some(c => c.id === d.cat) ? d.cat : (s.cats[0]?.id || ''), cur: dayCur() }); setSheet({ t: 'expense' }) }
+  // The day's label picks the likely currency: HK dollars in Hong Kong, patacas in Macau, RMB on the mainland; otherwise the last one used.
+  function dayCur(): Cur { const n = (lab?.name || '').toLowerCase(); return lid === 'hk' || /hong ?kong/.test(n) ? 'HKD' : /maca[uo]/.test(n) ? 'MOP' : lid === 'sz' || lid === 'gz' || /shenzhen|guangzhou|china|beijing|shanghai/.test(n) ? 'CNY' : d.cur }
   const saveExpense = () => {
     if (!amt || amt < 0) { say('Put in an amount first'); return }
     up({ expenses: [...s.expenses, { id: uid(), date: sel, title: d.title.trim() || C(d.cat).name, cat: d.cat || null, amount: Math.round(amt * 100) / 100, cur: d.cur, paid: d.paid, split: d.split }] })
-    setSheet(null); say(d.cur === 'HKD' ? `Logged ${fh(amt)}, about ${fy(amtY)} or ${usd(amtY)}` : `Logged ${fy(amt)}, about ${usd(amt)}`)
+    setSheet(null); say(`Logged ${inCur(d.cur, amt)}${d.cur === 'USD' ? '' : `, about ${fd(amtU)}`}`)
   }
-  const settle = () => act({ expenses: [...s.expenses, { id: uid(), date: today, title: 'Settled up', cat: null, amount: Math.round(Math.abs(owe) * 100) / 100, cur: 'CNY', paid: owe > 0 ? 'b' : 'a', split: 'other', settle: true }] }, 'Settled up. You’re all square.')
+  const settle = () => act({ expenses: [...s.expenses, { id: uid(), date: today, title: 'Settled up', cat: null, amount: Math.round(Math.abs(owe) * 100) / 100, cur: 'USD', paid: owe > 0 ? 'b' : 'a', split: 'other', settle: true }] }, 'Settled up. You’re all square.')
   const place = (b: Item, slot: string) => { up({ items: s.items.map(x => x.id === b.id ? { ...x, date: sel, slot } : x) }); setSheet(null); say(`Added to ${slotName(slot).toLowerCase()}`) }
   const toggle = (id: string) => { const done = { ...s.done }; if (done[id]) delete done[id]; else done[id] = true; up({ done }) }
   const openEdit = (it: Item) => { setEd({ ...it }); setSheet({ t: 'edit', id: it.id }) }
@@ -353,7 +358,7 @@ export default function App() {
       </div>}
 
       <div className="foot-cells">
-        <button className="cell" onClick={openExpense}><span className="mute small">Spent this day</span><span className="pen big">{daySpent ? fy(daySpent) : '¥0'}</span><span className="mute small">{daySpent ? usd(daySpent) : 'Nothing yet'}</span><span className="act-t">Add expense</span></button>
+        <button className="cell" onClick={openExpense}><span className="mute small">Spent this day</span><span className="pen big">{fd(daySpent)}</span><span className="mute small">{daySpent ? 'In US dollars' : 'Nothing yet'}</span><span className="act-t">Add expense</span></button>
         <button className="cell" onClick={() => { dd({ jText: '', jPhotos: [] }); setSheet({ t: 'journal' }) }}><span className="mute small">Journal</span><span className="pen big">{dayJ.length ? `${dayJ.length} entr${dayJ.length === 1 ? 'y' : 'ies'}` : 'Not yet'}</span><span className="mute small">{dayJ.length ? 'Tap to add another' : 'Photos and a line or two'}</span><span className="act-t">Write about this day</span></button>
       </div>
       <button className="add-line wide" onClick={() => { dd({ bTitle: '', bTime: '', bCode: '' }); setSheet({ t: 'booking' }) }}>Add a booking: train, flight or hotel</button>
@@ -400,19 +405,19 @@ export default function App() {
             <div key={w} className="pie-cell">
               <p className="pie-name">{who(w)}</p>
               <Pie slices={sl} budget={b} picked={pick?.w === w ? pick.k : null} onPick={k => setPick(p => p?.w === w && p.k === k ? null : { w, k })}
-                label={`${poss(who(w))} spending, ${periodName}: ${sl.filter(x => x.value).map(x => `${x.name} ${fy(x.value)}`).join(', ') || 'nothing yet'}${b ? `. ${left! >= 0 ? fy(left!) + ' left' : fy(-left!) + ' over'} of ${fy(b)}` : ''}`}>
-                {b ? (left! >= 0 ? <><b>{fy(left!)}</b><span>left</span></> : <><b className="over"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11 10.5H1z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /><path d="M6 4.6v2.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>{fy(-left!)}</b><span>over</span></>)
-                  : <><b>{fy(spent)}</b><span>spent</span></>}
+                label={`${poss(who(w))} spending, ${periodName}: ${sl.filter(x => x.value).map(x => `${x.name} ${fd(x.value)}`).join(', ') || 'nothing yet'}${b ? `. ${left! >= 0 ? fd(left!) + ' left' : fd(-left!) + ' over'} of ${fd(b)}` : ''}`}>
+                {b ? (left! >= 0 ? <><b>{fd(left!)}</b><span>left</span></> : <><b className="over"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11 10.5H1z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /><path d="M6 4.6v2.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>{fd(-left!)}</b><span>over</span></>)
+                  : <><b>{fd(spent)}</b><span>spent</span></>}
               </Pie>
-              <p className="pie-sum">{b ? <>{fy(spent)} of {fy(b)}</> : budgetKey ? 'No budget yet' : usd(spent)}</p>
+              <p className="pie-sum">{b ? <>{fd(spent)} of {fd(b)}</> : budgetKey ? 'No budget yet' : 'No budget'}</p>
             </div>) })}
         </div>
         <p className="pie-pick" aria-live="polite">{pickText}</p>
         {!!legend.length && <ul className="legend">{legend.map(x => <li key={x.key}><i style={{ background: x.color }} className={x.key === 'left' ? 'left' : ''} />{x.name}</li>)}</ul>}
-        <p className="mute small">Together {fy(total)}, {usd(total)}. Tap a slice to see it.{!budgetKey ? ' Pick the trip or a month above to set budgets.' : ''}</p>
+        <p className="mute small">Together {fd(total)}, all in US dollars at your rates. Tap a slice to see it.{!budgetKey ? ' Pick the trip or a month above to set budgets.' : ''}</p>
       </section>
       <div className="owe">
-        <div className="grow"><p className="owe-t">{balance}</p><p className="mute small">{square ? 'Nobody owes anything.' : `About ${usd(Math.abs(owe))}, counting everything logged.`}</p></div>
+        <div className="grow"><p className="owe-t">{balance}</p><p className="mute small">{square ? 'Nobody owes anything.' : 'Counting everything logged, converted at your rates.'}</p></div>
         {!square && <button className="btn primary" onClick={settle}>Settle up</button>}
       </div>
       <button className="btn primary full" onClick={openExpense}>Add expense</button>
@@ -420,7 +425,7 @@ export default function App() {
       <div className="h-row"><h2 className="plain">By category</h2><button className="btn small-b" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats' }) }}>Edit categories</button></div>
       {catRows.length ? catRows.map(k => (
         <div key={k} className="bar-row">
-          <p><span className="dot" style={{ background: C(k).color, borderColor: C(k).color }} /><span className="grow">{C(k).name}</span><span className="num pen">{fy(catTot[k])}</span><span className="num mute small usd">{usd(catTot[k])}</span></p>
+          <p><span className="dot" style={{ background: C(k).color, borderColor: C(k).color }} /><span className="grow">{C(k).name}</span><span className="num pen">{fd(catTot[k])}</span><span className="num mute small usd">{total ? Math.round(catTot[k] / total * 100) : 0}%</span></p>
           <span className="bar"><i style={{ width: Math.round(catTot[k] / maxC * 100) + '%', background: C(k).color }} /></span>
         </div>)) : <p className="mute">Nothing logged for {periodName} yet. Tap Add expense to log the first one.</p>}
 
@@ -431,7 +436,7 @@ export default function App() {
           {s.expenses.filter(e => e.date === x && inPer(e)).map(e => (
             <div key={e.id} className="exp">
               <span className="grow"><span className="pen">{e.settle ? 'Settled up' : e.title}</span><span className="mute small">{(e.settle ? '' : C(e.cat).name + ', ') + splitText(e)}</span></span>
-              <span className="num-col"><span className="pen num">{e.cur === 'HKD' ? fh(e.amount) : fy(e.amount)}</span><span className="mute small num">{e.cur === 'HKD' ? `${fy(toY(e))}, ${usd(toY(e))}` : usd(e.amount)}</span></span>
+              <span className="num-col"><span className="pen num">{fd(toU(e))}</span>{e.cur !== 'USD' && <span className="mute small num">{inCur(e.cur, e.amount)}</span>}</span>
               <button className="x" aria-label={`Delete ${e.title}`} onClick={() => act({ expenses: s.expenses.filter(z => z.id !== e.id) }, 'Expense deleted')}><X /></button>
             </div>))}
         </div>))}
@@ -443,8 +448,9 @@ export default function App() {
           <label>Her name<input value={s.names.b} onChange={e => up({ names: { ...s.names, b: e.target.value } })} /></label>
           <label>RMB for 1 US dollar<input inputMode="decimal" value={s.rateStr} onChange={e => { const n = parseFloat(e.target.value); up({ rateStr: e.target.value, rate: n > 0 ? n : s.rate }) }} /></label>
           <label>HK dollars for 1 US dollar<input inputMode="decimal" value={s.hkdStr} onChange={e => { const n = parseFloat(e.target.value); up({ hkdStr: e.target.value, hkd: n > 0 ? n : s.hkd }) }} /></label>
+          <label>Macau patacas for 1 US dollar<input inputMode="decimal" value={s.mopStr} onChange={e => { const n = parseFloat(e.target.value); up({ mopStr: e.target.value, mop: n > 0 ? n : s.mop }) }} /></label>
         </div>
-        <p className="mute small">7.10 RMB is only a starting guess. Put in the real rate before you go, because the app works offline and can't look it up. The Hong Kong dollar is pegged to the US dollar between 7.75 and 7.85, so 7.80 stays close.</p>
+        <p className="mute small">Everything converts to US dollars with these rates, and changing one updates every total right away. 7.10 RMB is only a starting guess, so put in the real rate before you go: the app works offline and can't look it up. The Hong Kong dollar is pegged to the US dollar between 7.75 and 7.85, and the pataca is pegged to the Hong Kong dollar (HK$1 = MOP 1.03), so 7.80 and 8.03 stay close.</p>
       </div>
     </section>
   )
@@ -518,9 +524,9 @@ export default function App() {
       </>
     }
     if (sheet.t === 'expense') return <>
-      {choose(d.cur, [['CNY', 'RMB ¥'], ['HKD', 'HK dollars HK$']], v => dd({ cur: v }), 'Currency')}
-      <label className="field">{d.cur === 'HKD' ? 'Amount in HK dollars' : 'Amount in RMB'}<input className="amount" inputMode="decimal" placeholder="0" value={d.amount} onChange={e => dd({ amount: e.target.value })} /></label>
-      <p className="conv">{d.cur === 'HKD' ? `About ${fy(amtY)}, or ${usd(amtY)}` : `About ${usd(amtY)}`}</p>
+      {choose(d.cur, [['CNY', 'RMB'], ['HKD', 'HK$'], ['MOP', 'MOP'], ['USD', 'US$']], v => dd({ cur: v }), 'Currency you paid in')}
+      <label className="field">Amount in {CUR_NAME[d.cur]}<input className="amount" inputMode="decimal" placeholder="0" value={d.amount} onChange={e => dd({ amount: e.target.value })} /></label>
+      <p className="conv">{d.cur === 'USD' ? 'Already in US dollars' : `About ${fd(amtU)}`}</p>
       <label className="field">What for<input value={d.title} placeholder="Dinner, taxi, tickets" onChange={e => dd({ title: e.target.value })} /></label>
       <div className="h-row"><span className="small">Category</span><button className="link" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats', back: true }) }}>Edit categories</button></div>
       <div className="chips">{s.cats.map(c => { const col = slotColor(c.slot); return <button key={c.id} aria-pressed={d.cat === c.id} onClick={() => dd({ cat: c.id })} style={d.cat === c.id ? { background: `color-mix(in srgb, ${col} 24%, var(--card))`, borderColor: col } : { borderColor: col }}>{c.name || 'Unnamed'}</button> })}</div>
@@ -621,11 +627,11 @@ export default function App() {
     if (sheet.t === 'budget' && budgetKey) { const na = parseFloat(d.budA.replace(/,/g, '')) || 0, nb = parseFloat(d.budB.replace(/,/g, '')) || 0; return <>
       <p className="small">{budgetKey === 'month' ? 'These apply to every month.' : `These are just for ${curTrip!.name}.`} Each pie fills with that person's share of the spending: half of anything split 50/50, all of anything just for them.</p>
       <div className="two">
-        <label className="field">{poss(nA)} budget, RMB<input className="amount" inputMode="decimal" placeholder="None" value={d.budA} onChange={e => dd({ budA: e.target.value })} /></label>
-        <label className="field">{poss(nB)} budget, RMB<input className="amount" inputMode="decimal" placeholder="None" value={d.budB} onChange={e => dd({ budB: e.target.value })} /></label>
+        <label className="field">{poss(nA)} budget, US$<input className="amount" inputMode="decimal" placeholder="None" value={d.budA} onChange={e => dd({ budA: e.target.value })} /></label>
+        <label className="field">{poss(nB)} budget, US$<input className="amount" inputMode="decimal" placeholder="None" value={d.budB} onChange={e => dd({ budB: e.target.value })} /></label>
       </div>
-      <p className="conv">{na ? `About ${usd(na)}` : 'No budget'} and {nb ? `about ${usd(nb)}` : 'no budget'}</p>
-      <button className="btn primary full" onClick={() => { const b = { ...s.budgets }; if (na > 0 || nb > 0) b[budgetKey] = { a: na > 0 ? Math.round(na * 100) / 100 : null, b: nb > 0 ? Math.round(nb * 100) / 100 : null }; else delete b[budgetKey]; up({ budgets: b }); setSheet(null); say(na > 0 || nb > 0 ? 'Budgets saved' : 'Budgets cleared') }}>Save budgets</button>
+      <p className="conv">{[na, nb].map((v, i) => v ? `${i ? poss(nB) : poss(nA)} budget is about ${fy(v * s.rate)}, ${fh(v * s.hkd)} or ${inCur('MOP', v * s.mop)}` : '').filter(Boolean).join('. ') || 'Put in an amount for either of you, or both.'}</p>
+      <button className="btn primary full" onClick={() => { const b = { ...s.budgets }; if (na > 0 || nb > 0) b[budgetKey] = { a: na > 0 ? Math.round(na * 100) / 100 : null, b: nb > 0 ? Math.round(nb * 100) / 100 : null, cur: 'USD' }; else delete b[budgetKey]; up({ budgets: b }); setSheet(null); say(na > 0 || nb > 0 ? 'Budgets saved' : 'Budgets cleared') }}>Save budgets</button>
       {(bud?.a || bud?.b) && <button className="btn full" onClick={() => { const b = { ...s.budgets }; delete b[budgetKey]; act({ budgets: b }, 'Budgets removed'); setSheet(null) }}>Remove these budgets</button>}
     </> }
     if (sheet.t === 'copy') return <>
@@ -648,7 +654,7 @@ export default function App() {
       {masthead}
       <div style={{ height: headH }} aria-hidden="true" />
       <div className={wide ? 'panes' : 'one'}>
-        {wide && <aside className="left">{calView}<div className="mini-bill"><p className="mute small">Spent together, {periodName}</p><p className="pen big">{fy(total)}</p><p className="small">{balance}</p></div></aside>}
+        {wide && <aside className="left">{calView}<div className="mini-bill"><p className="mute small">Spent together, {periodName}</p><p className="pen big">{fd(total)}</p><p className="small">{balance}</p></div></aside>}
         <main className="right">{main}</main>
       </div>
       <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>

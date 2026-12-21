@@ -6,15 +6,18 @@ export type Item = { id: string; text: string; label: string | null; date: strin
 export type Label = { id: string; name: string; color: string; tag: string }
 /* A category's colour is one of 8 chart colours (slot 0-7, see --s0..--s7 in index.css), checked for colour-blind readers. */
 export type Cat = { id: string; name: string; slot: number }
-export type Budget = { a: number | null; b: number | null }
-export type Exp = { id: string; date: string; title: string; cat: string | null; amount: number; cur: 'CNY' | 'HKD'; paid: 'a' | 'b'; split: 'equal' | 'payer' | 'other'; settle?: boolean }
+export type Cur = 'CNY' | 'HKD' | 'MOP' | 'USD'
+export const CURS: Cur[] = ['CNY', 'HKD', 'MOP', 'USD']
+/* Budgets are in US dollars (cur: 'USD'). The first budgets were in RMB; clean() converts those. */
+export type Budget = { a: number | null; b: number | null; cur?: 'USD' }
+export type Exp = { id: string; date: string; title: string; cat: string | null; amount: number; cur: Cur; paid: 'a' | 'b'; split: 'equal' | 'payer' | 'other'; settle?: boolean }
 export type Entry = { id: string; date: string; who: 'a' | 'b'; text: string; photos: string[] }
 export type Booking = { id: string; date: string; kind: string; title: string; time: string; code: string }
 export type Trip = { id: string; name: string; start: string; end: string }
 export type Data = {
   v: 2; items: Item[]; labels: Label[]; dayLabels: Record<string, string>; done: Record<string, boolean>
   bookings: Booking[]; cats: Cat[]; expenses: Exp[]; names: { a: string; b: string }
-  rate: number; rateStr: string; hkd: number; hkdStr: string; period: 'trip' | 'month' | 'all'
+  rate: number; rateStr: string; hkd: number; hkdStr: string; mop: number; mopStr: string; period: 'trip' | 'month' | 'all'
   budgets: Record<string, Budget>  // 'trip:<id>' for a trip, 'month' for every month
   journal: Entry[]; trips: Trip[]
 }
@@ -44,7 +47,7 @@ export function blank(): Data {
   return {
     v: 2, items: [], labels: DEFAULT_LABELS.map(l => ({ ...l })), dayLabels: {}, done: {}, bookings: [],
     cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' },
-    rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', period: 'trip', journal: [], trips: [], budgets: {}
+    rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', mop: 8.03, mopStr: '8.03', period: 'trip', journal: [], trips: [], budgets: {}
   }
 }
 
@@ -95,17 +98,19 @@ export function clean(o: any): Data | null {
   if (!d.cats.length && !Array.isArray(o.cats)) d.cats = DEFAULT_CATS.map(c => ({ ...c }))
   d.expenses = arr(o.expenses).filter(e => e && isDate(e.date) && typeof e.amount === 'number' && isFinite(e.amount) && e.amount > 0).map(e => ({
     id: id(e.id), date: e.date, title: str(e.title, 120), cat: typeof e.cat === 'string' ? e.cat : null, amount: Math.round(e.amount * 100) / 100,
-    cur: e.cur === 'HKD' ? 'HKD' : 'CNY', paid: e.paid === 'b' ? 'b' : 'a', split: ['equal', 'payer', 'other'].includes(e.split) ? e.split : 'equal', ...(e.settle ? { settle: true } : {}) }))
+    cur: CURS.includes(e.cur) ? e.cur : 'CNY', paid: e.paid === 'b' ? 'b' : 'a', split: ['equal', 'payer', 'other'].includes(e.split) ? e.split : 'equal', ...(e.settle ? { settle: true } : {}) }))
   d.names = { a: str(o.names?.a, 30) || 'You', b: str(o.names?.b, 30) || 'Girlfriend' }
   const num = (v: unknown, f: number) => typeof v === 'number' && v > 0 && isFinite(v) ? v : f
   d.rate = num(o.rate, 7.1); d.rateStr = str(o.rateStr, 12) || String(d.rate)
   d.hkd = num(o.hkd, 7.8); d.hkdStr = str(o.hkdStr, 12) || String(d.hkd)
+  d.mop = num(o.mop, 8.03); d.mopStr = str(o.mopStr, 12) || String(d.mop)
   d.period = ['trip', 'month', 'all'].includes(o.period) ? o.period : 'trip'
   d.journal = arr(o.journal).filter(j => j && isDate(j.date)).map(j => ({ id: id(j.id), date: j.date, who: j.who === 'b' ? 'b' : 'a', text: str(j.text, 5000), photos: arr(j.photos).filter(p => typeof p === 'string').slice(0, 24) }))
   for (const [k, v] of Object.entries(o.budgets || {})) {
     if (k !== 'month' && !/^trip:[\w-]{1,40}$/.test(k)) continue
     const n = (x: any) => typeof x === 'number' && isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null
-    const b = { a: n((v as any)?.a), b: n((v as any)?.b) }; if (b.a || b.b) d.budgets[k] = b
+    const inUsd = (v as any)?.cur === 'USD', conv = (x: number | null) => x === null ? null : inUsd ? x : Math.round(x / d.rate * 100) / 100
+    const b: Budget = { a: conv(n((v as any)?.a)), b: conv(n((v as any)?.b)), cur: 'USD' }; if (b.a || b.b) d.budgets[k] = b
   }
   d.trips = arr(o.trips).filter(t => t && isDate(t.start) && isDate(t.end)).map(t => ({ id: id(t.id), name: str(t.name, 60) || 'Trip', start: t.start, end: t.end >= t.start ? t.end : t.start }))
   return d
