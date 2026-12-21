@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
-import { type Data, type Item, type Exp, type Entry, type Trip, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, readBackup, allPhotoKeys, delPhoto } from './store'
+import { type Data, type Item, type Exp, type Entry, type Trip, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, readBackup, allPhotoKeys, delPhoto, slotColor, freeSlot } from './store'
 
 /* ---------- words and numbers ---------- */
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -17,7 +17,7 @@ const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
 type View = 'day' | 'cal' | 'money' | 'journal'
 type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' }
-  | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string }
+  | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* ---------- small pieces ---------- */
 /* A different stamp for each finished item: same item, same stamp, every time. */
@@ -48,6 +48,29 @@ function Stamp({ id }: { id: string }) {
         </>}
       </g>
     </svg>
+  )
+}
+/* A ring-shaped pie: one slice per category in the list's order, the unspent part left as an empty track.
+   Slices are drawn as thick arcs with a 2px gap between them; tapping one shows its amount. */
+type Slice = { key: string; name: string; color: string; value: number }
+function Pie({ slices, budget, picked, onPick, label, children }: { slices: Slice[]; budget: number | null; picked: string | null; onPick: (k: string) => void; label: string; children: ReactNode }) {
+  const spent = slices.reduce((n, x) => n + x.value, 0), whole = budget && budget > spent ? budget : spent
+  const c = 70, rm = 53, w = 22, gap = 2 / rm
+  let a = -Math.PI / 2
+  const segs = whole > 0 ? slices.filter(x => x.value > 0).map(x => { const a0 = a, a1 = a + x.value / whole * 2 * Math.PI; a = a1; return { ...x, a0, a1 } }) : []
+  const split = segs.length > 1 || (!!budget && budget > spent && segs.length > 0)
+  const pt = (t: number) => `${(c + rm * Math.cos(t)).toFixed(2)} ${(c + rm * Math.sin(t)).toFixed(2)}`
+  return (
+    <div className="pie">
+      <svg viewBox="0 0 140 140" role="img" aria-label={label}>
+        {!segs.length && <circle cx={c} cy={c} r={rm} fill="none" stroke="var(--sunk)" strokeWidth={w} />}
+        {split && budget && budget > spent && (() => { const a0 = a + gap / 2, a1 = 1.5 * Math.PI - gap / 2; return a1 > a0 ? <path d={`M ${pt(a0)} A ${rm} ${rm} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(a1)}`} fill="none" stroke="var(--sunk)" strokeWidth={w} /> : null })()}
+        {segs.map(x => { const full = !split, a0 = x.a0 + (split ? gap / 2 : 0), a1 = x.a1 - (split ? gap / 2 : 0); if (!full && a1 <= a0) return null; const on = picked === x.key; return full
+          ? <circle key={x.key} cx={c} cy={c} r={rm} fill="none" stroke={x.color} strokeWidth={on ? w + 4 : w} className="slice" onClick={() => onPick(x.key)} />
+          : <path key={x.key} d={`M ${pt(a0)} A ${rm} ${rm} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(a1)}`} fill="none" stroke={x.color} strokeWidth={on ? w + 4 : w} className="slice" onClick={() => onPick(x.key)} /> })}
+      </svg>
+      <div className="pie-mid">{children}</div>
+    </div>
   )
 }
 const ICONS: Record<string, string> = {
@@ -81,9 +104,10 @@ export default function App() {
   const [compact, setCompact] = useState(false), [headH, setHeadH] = useState(0), head = useRef<HTMLElement>(null)
   const [canInstall, setCanInstall] = useState(!!window.__bip)
   const tt = useRef<any>(0), strip = useRef<HTMLDivElement>(null), touch = useRef({ x: 0, y: 0 }), fileIn = useRef<HTMLInputElement>(null)
-  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as 'CNY' | 'HKD', newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', jText: '', jPhotos: [] as { id: string; url: string }[], bKind: 'Train', bTitle: '', bTime: '', bCode: '' })
+  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as 'CNY' | 'HKD', newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', jText: '', jPhotos: [] as { id: string; url: string }[], bKind: 'Train', bTitle: '', bTime: '', bCode: '', budA: '', budB: '' })
   const dd = (p: Partial<typeof d>) => setD(o => ({ ...o, ...p }))
   const [ed, setEd] = useState<Item | null>(null)
+  const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
 
   /* ---------- saving and undo ---------- */
   const say = (m: string, opt: { undo?: boolean; reload?: boolean } = {}) => { clearTimeout(tt.current); setToast({ m, ...opt }); tt.current = setTimeout(() => setToast(null), opt.undo ? 6000 : opt.reload ? 15000 : 2600) }
@@ -120,7 +144,7 @@ export default function App() {
   /* ---------- derived ---------- */
   const sel = ui.date, selD = pd(sel)
   const L = (id: string | null) => s.labels.find(l => l.id === id) || null
-  const C = (id: string | null) => s.cats.find(c => c.id === id) || { id: '', name: 'Uncategorised', color: '#8A94A3' }
+  const C = (id: string | null) => { const c = s.cats.find(c => c.id === id); return c ? { id: c.id, name: c.name || 'Unnamed', color: slotColor(c.slot) } : { id: '', name: 'Other', color: slotColor(-1) } }
   const tripOf = (date: string) => s.trips.find(t => date >= t.start && date <= t.end) || null
   const selTrip = tripOf(sel)
   const curTrip: Trip | null = selTrip || [...s.trips].filter(t => t.start <= today).sort((a, b) => b.start.localeCompare(a.start))[0] || s.trips[0] || null
@@ -154,18 +178,34 @@ export default function App() {
   const periodName = period === 'trip' ? curTrip!.name : period === 'month' ? `${MONL[selD.getMonth()]} ${selD.getFullYear()}` : 'all time'
   const spend = s.expenses.filter(e => !e.settle && inPer(e))
   const total = spend.reduce((n, e) => n + toY(e), 0)
-  const shares = spend.reduce((acc, e) => { const x = share(e); acc.a += x.a; acc.b += x.b; return acc }, { a: 0, b: 0 })
   const owe = s.expenses.reduce((n, e) => { const x = share(e), other = e.paid === 'a' ? 'b' : 'a'; return n + (e.paid === 'a' ? x[other] : -x[other]) }, 0)
   const nA = s.names.a.trim() || 'You', nB = s.names.b.trim() || 'Her'
   const isYou = (n: string) => n.toLowerCase() === 'you'
+  const who = (k: 'a' | 'b') => k === 'a' ? nA : nB
   const owes = (n: string) => isYou(n) ? 'owe' : 'owes', poss = (n: string) => isYou(n) ? 'Your' : n + "'s", obj = (n: string) => isYou(n) ? 'you' : n
   const square = Math.abs(owe) < .005
   const balance = square ? 'You’re all square' : owe > 0 ? `${nB} ${owes(nB)} ${obj(nA)} ${fy(owe)}` : `${nA} ${owes(nA)} ${obj(nB)} ${fy(-owe)}`
   const catTot: Record<string, number> = {}; spend.forEach(e => { const k = e.cat || ''; catTot[k] = (catTot[k] || 0) + toY(e) })
   const maxC = Math.max(1, ...Object.values(catTot))
   const catRows = Object.keys(catTot).sort((a, b) => catTot[b] - catTot[a])
+  // budgets: each of you has your own, for the trip in view or for every month
+  const budgetKey = period === 'trip' && curTrip ? `trip:${curTrip.id}` : period === 'month' ? 'month' : null
+  const bud = budgetKey ? s.budgets[budgetKey] : undefined
+  const personSlices = (w: 'a' | 'b') => {
+    const by: Record<string, number> = {}
+    for (const e of spend) { const k = s.cats.some(c => c.id === e.cat && c.slot >= 0) ? e.cat! : 'other'; by[k] = (by[k] || 0) + share(e)[w] }
+    return [...s.cats.filter(c => c.slot >= 0).map(c => ({ key: c.id, name: c.name || 'Unnamed', color: slotColor(c.slot), value: by[c.id] || 0 })), { key: 'other', name: 'Other', color: slotColor(-1), value: by.other || 0 }]
+  }
+  const sA = personSlices('a'), sB = personSlices('b')
+  const legend = [...sA.map((x, i) => ({ ...x, value: x.value + sB[i].value })).filter(x => x.value > 0),
+    ...((bud?.a && bud.a > sA.reduce((n, x) => n + x.value, 0)) || (bud?.b && bud.b > sB.reduce((n, x) => n + x.value, 0)) ? [{ key: 'left', name: 'Left to spend', color: 'var(--sunk)', value: 0 }] : [])]
+  const pickText = (() => {
+    if (!pick) return ''
+    const sl = pick.w === 'a' ? sA : sB, x = sl.find(y => y.key === pick.k), all = sl.reduce((n, y) => n + y.value, 0)
+    if (!x) return ''
+    return `${poss(who(pick.w))} ${x.name.toLowerCase()}: ${fy(x.value)}, ${usd(x.value)}, ${all ? Math.round(x.value / all * 100) : 0}% of ${isYou(who(pick.w)) ? 'your' : 'her'} spending`
+  })()
   const expDates = [...new Set(s.expenses.filter(inPer).map(e => e.date))].sort().reverse()
-  const who = (k: 'a' | 'b') => k === 'a' ? nA : nB
   const splitText = (e: Exp) => e.settle ? `${who(e.paid)} paid ${obj(who(e.paid === 'a' ? 'b' : 'a'))} back` : `${who(e.paid)} paid, ` + (e.split === 'equal' ? 'split 50/50' : e.split === 'payer' ? `just for ${obj(who(e.paid))}` : `for ${obj(who(e.paid === 'a' ? 'b' : 'a'))}`)
   const daySpent = s.expenses.filter(e => !e.settle && e.date === sel).reduce((n, e) => n + toY(e), 0)
   const amt = parseFloat(d.amount.replace(/,/g, '')) || 0, amtY = d.cur === 'HKD' ? amt * (s.rate || 1) / (s.hkd || 1) : amt
@@ -352,17 +392,30 @@ export default function App() {
       <div className="seg" role="group" aria-label="Which spending to show">
         {([...(curTrip ? [['trip', curTrip.name]] : []), ['month', MONL[selD.getMonth()]], ['all', 'All time']] as [Data['period'], string][]).map(([k, l]) => <button key={k} aria-pressed={period === k} onClick={() => up({ period: k })}>{l}</button>)}
       </div>
+      <section className="budgets" aria-label={`Budgets, ${periodName}`}>
+        <div className="h-row"><h2 className="plain">{budgetKey ? `Budgets, ${periodName}` : `Spending, ${periodName}`}</h2>
+          {budgetKey && <button className="btn small-b" onClick={() => { dd({ budA: bud?.a ? String(bud.a) : '', budB: bud?.b ? String(bud.b) : '' }); setSheet({ t: 'budget' }) }}>{bud?.a || bud?.b ? 'Edit budgets' : 'Set budgets'}</button>}</div>
+        <div className="pies">
+          {(['a', 'b'] as const).map(w => { const sl = personSlices(w), spent = sl.reduce((n, x) => n + x.value, 0), b = bud?.[w] || null, left = b ? b - spent : null; return (
+            <div key={w} className="pie-cell">
+              <p className="pie-name">{who(w)}</p>
+              <Pie slices={sl} budget={b} picked={pick?.w === w ? pick.k : null} onPick={k => setPick(p => p?.w === w && p.k === k ? null : { w, k })}
+                label={`${poss(who(w))} spending, ${periodName}: ${sl.filter(x => x.value).map(x => `${x.name} ${fy(x.value)}`).join(', ') || 'nothing yet'}${b ? `. ${left! >= 0 ? fy(left!) + ' left' : fy(-left!) + ' over'} of ${fy(b)}` : ''}`}>
+                {b ? (left! >= 0 ? <><b>{fy(left!)}</b><span>left</span></> : <><b className="over"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11 10.5H1z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /><path d="M6 4.6v2.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>{fy(-left!)}</b><span>over</span></>)
+                  : <><b>{fy(spent)}</b><span>spent</span></>}
+              </Pie>
+              <p className="pie-sum">{b ? <>{fy(spent)} of {fy(b)}</> : budgetKey ? 'No budget yet' : usd(spent)}</p>
+            </div>) })}
+        </div>
+        <p className="pie-pick" aria-live="polite">{pickText}</p>
+        {!!legend.length && <ul className="legend">{legend.map(x => <li key={x.key}><i style={{ background: x.color }} className={x.key === 'left' ? 'left' : ''} />{x.name}</li>)}</ul>}
+        <p className="mute small">Together {fy(total)}, {usd(total)}. Tap a slice to see it.{!budgetKey ? ' Pick the trip or a month above to set budgets.' : ''}</p>
+      </section>
       <div className="owe">
         <div className="grow"><p className="owe-t">{balance}</p><p className="mute small">{square ? 'Nobody owes anything.' : `About ${usd(Math.abs(owe))}, counting everything logged.`}</p></div>
         {!square && <button className="btn primary" onClick={settle}>Settle up</button>}
       </div>
       <button className="btn primary full" onClick={openExpense}>Add expense</button>
-      <div className="total">
-        <p className="mute small">Spent together, {periodName}</p>
-        <p className="pen huge">{fy(total)}</p>
-        <p className="pen">{usd(total)}</p>
-        <div className="shares"><p><span className="mute small">{poss(nA)} share</span><span className="pen">{fy(shares.a)}</span><span className="mute small">{usd(shares.a)}</span></p><p><span className="mute small">{poss(nB)} share</span><span className="pen">{fy(shares.b)}</span><span className="mute small">{usd(shares.b)}</span></p></div>
-      </div>
 
       <div className="h-row"><h2 className="plain">By category</h2><button className="btn small-b" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats' }) }}>Edit categories</button></div>
       {catRows.length ? catRows.map(k => (
@@ -470,7 +523,7 @@ export default function App() {
       <p className="conv">{d.cur === 'HKD' ? `About ${fy(amtY)}, or ${usd(amtY)}` : `About ${usd(amtY)}`}</p>
       <label className="field">What for<input value={d.title} placeholder="Dinner, taxi, tickets" onChange={e => dd({ title: e.target.value })} /></label>
       <div className="h-row"><span className="small">Category</span><button className="link" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats', back: true }) }}>Edit categories</button></div>
-      <div className="chips">{s.cats.map(c => <button key={c.id} aria-pressed={d.cat === c.id} onClick={() => dd({ cat: c.id })} style={d.cat === c.id ? { background: `color-mix(in srgb, ${c.color} 24%, var(--card))`, borderColor: c.color } : { borderColor: c.color }}>{c.name || 'Unnamed'}</button>)}</div>
+      <div className="chips">{s.cats.map(c => { const col = slotColor(c.slot); return <button key={c.id} aria-pressed={d.cat === c.id} onClick={() => dd({ cat: c.id })} style={d.cat === c.id ? { background: `color-mix(in srgb, ${col} 24%, var(--card))`, borderColor: col } : { borderColor: col }}>{c.name || 'Unnamed'}</button> })}</div>
       <span className="small">Who paid</span>
       {choose(d.paid, [['a', nA], ['b', nB]], v => dd({ paid: v }), 'Who paid')}
       <span className="small">Who it was for</span>
@@ -479,15 +532,15 @@ export default function App() {
       <button className="btn primary full" onClick={saveExpense}>Save expense</button>
     </>
     if (sheet.t === 'cats') return <>
-      <p className="small">Name them however you like. Tap a colour to change it.</p>
+      <p className="small">Name them however you like. New categories take the next chart colour; tap a colour to change it. The first eight colours are picked to stay distinct for colour-blind eyes too.</p>
       {s.cats.map(c => (
         <div key={c.id} className="inline">
-          {swatch(c.color, `Change the colour of ${c.name || 'this category'}`, () => up({ cats: s.cats.map(x => x.id === c.id ? { ...x, color: PAL[(PAL.indexOf(x.color) + 1) % PAL.length] } : x) }))}
+          {swatch(slotColor(c.slot), `Change the colour of ${c.name || 'this category'}`, () => up({ cats: s.cats.map(x => x.id === c.id ? { ...x, slot: (x.slot + 1) % 8 } : x) }))}
           <label className="vh" htmlFor={'c' + c.id}>Category name</label><input id={'c' + c.id} value={c.name} onChange={e => up({ cats: s.cats.map(x => x.id === c.id ? { ...x, name: e.target.value } : x) })} />
           <button className="sq light" aria-label={`Delete ${c.name || 'this category'}`} onClick={() => act({ cats: s.cats.filter(x => x.id !== c.id) }, `Deleted ${c.name || 'category'}`)}><X /></button>
         </div>))}
       <div className="inline"><label className="vh" htmlFor="nc">New category</label><input id="nc" value={d.newCat} placeholder="New category, like Gifts" onChange={e => dd({ newCat: e.target.value })} />
-        <button className="btn primary" onClick={() => { const n = d.newCat.trim(); if (!n) return; up({ cats: [...s.cats, { id: uid(), name: n.slice(0, 40), color: PAL[s.cats.length % PAL.length] }] }); dd({ newCat: '' }) }}>Add</button></div>
+        <button className="btn primary" onClick={() => { const n = d.newCat.trim(); if (!n) return; up({ cats: [...s.cats, { id: uid(), name: n.slice(0, 40), slot: freeSlot(s.cats) }] }); dd({ newCat: '' }) }}>Add</button></div>
       <button className="btn full" onClick={() => setSheet(sheet.back ? { t: 'expense' } : null)}>Done</button>
     </>
     if (sheet.t === 'journal') return <>
@@ -565,6 +618,16 @@ export default function App() {
       </div>
       {canInstall && <div className="more-group"><h3 className="date-h">Install</h3><button className="btn full" onClick={async () => { const p = window.__bip; if (!p) return; p.prompt(); try { await p.userChoice } catch { /* ignore */ } window.__bip = null; setCanInstall(false) }}>Install this app</button></div>}
     </>
+    if (sheet.t === 'budget' && budgetKey) { const na = parseFloat(d.budA.replace(/,/g, '')) || 0, nb = parseFloat(d.budB.replace(/,/g, '')) || 0; return <>
+      <p className="small">{budgetKey === 'month' ? 'These apply to every month.' : `These are just for ${curTrip!.name}.`} Each pie fills with that person's share of the spending: half of anything split 50/50, all of anything just for them.</p>
+      <div className="two">
+        <label className="field">{poss(nA)} budget, RMB<input className="amount" inputMode="decimal" placeholder="None" value={d.budA} onChange={e => dd({ budA: e.target.value })} /></label>
+        <label className="field">{poss(nB)} budget, RMB<input className="amount" inputMode="decimal" placeholder="None" value={d.budB} onChange={e => dd({ budB: e.target.value })} /></label>
+      </div>
+      <p className="conv">{na ? `About ${usd(na)}` : 'No budget'} and {nb ? `about ${usd(nb)}` : 'no budget'}</p>
+      <button className="btn primary full" onClick={() => { const b = { ...s.budgets }; if (na > 0 || nb > 0) b[budgetKey] = { a: na > 0 ? Math.round(na * 100) / 100 : null, b: nb > 0 ? Math.round(nb * 100) / 100 : null }; else delete b[budgetKey]; up({ budgets: b }); setSheet(null); say(na > 0 || nb > 0 ? 'Budgets saved' : 'Budgets cleared') }}>Save budgets</button>
+      {(bud?.a || bud?.b) && <button className="btn full" onClick={() => { const b = { ...s.budgets }; delete b[budgetKey]; act({ budgets: b }, 'Budgets removed'); setSheet(null) }}>Remove these budgets</button>}
+    </> }
     if (sheet.t === 'copy') return <>
       <p className="small">Copying was blocked here. Select the text below and copy it.</p>
       <textarea className="copy-box" readOnly value={sheet.text} onFocus={e => e.currentTarget.select()} />
@@ -573,7 +636,7 @@ export default function App() {
   }
   const titles: Record<string, string> = {
     add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
-    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', copy: 'Your plan as text'
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', copy: 'Your plan as text', budget: budgetKey === 'month' ? 'Monthly budgets' : `Budgets for ${curTrip?.name || 'this trip'}`
   }
 
   const tabs = (wide ? [['day', 'Day'], ['money', 'Money'], ['journal', 'Journal']] : [['day', 'Day'], ['cal', 'Calendar'], ['money', 'Money'], ['journal', 'Journal']]) as [View, string][]

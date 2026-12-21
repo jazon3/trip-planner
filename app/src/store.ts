@@ -4,7 +4,9 @@
 
 export type Item = { id: string; text: string; label: string | null; date: string | null; slot: string | null; line: string; time: string; note: string; local: string }
 export type Label = { id: string; name: string; color: string; tag: string }
-export type Cat = { id: string; name: string; color: string }
+/* A category's colour is one of 8 chart colours (slot 0-7, see --s0..--s7 in index.css), checked for colour-blind readers. */
+export type Cat = { id: string; name: string; slot: number }
+export type Budget = { a: number | null; b: number | null }
 export type Exp = { id: string; date: string; title: string; cat: string | null; amount: number; cur: 'CNY' | 'HKD'; paid: 'a' | 'b'; split: 'equal' | 'payer' | 'other'; settle?: boolean }
 export type Entry = { id: string; date: string; who: 'a' | 'b'; text: string; photos: string[] }
 export type Booking = { id: string; date: string; kind: string; title: string; time: string; code: string }
@@ -13,6 +15,7 @@ export type Data = {
   v: 2; items: Item[]; labels: Label[]; dayLabels: Record<string, string>; done: Record<string, boolean>
   bookings: Booking[]; cats: Cat[]; expenses: Exp[]; names: { a: string; b: string }
   rate: number; rateStr: string; hkd: number; hkdStr: string; period: 'trip' | 'month' | 'all'
+  budgets: Record<string, Budget>  // 'trip:<id>' for a trip, 'month' for every month
   journal: Entry[]; trips: Trip[]
 }
 
@@ -23,8 +26,10 @@ export const DEFAULT_LABELS: Label[] = [
   { id: 'hk', name: 'Hong Kong', color: '#C0605E', tag: 'HK' }, { id: 'sz', name: 'Shenzhen', color: '#3F7CB8', tag: 'SZ' },
   { id: 'gz', name: 'Guangzhou', color: '#B7853F', tag: 'GZ' }, { id: 'tr', name: 'Travel day', color: '#6B7A8F', tag: 'Travel' }]
 export const DEFAULT_CATS: Cat[] = [
-  { id: 'food', name: 'Food', color: '#C08A4A' }, { id: 'trans', name: 'Transport', color: '#3F7CB8' }, { id: 'shop', name: 'Shopping', color: '#B2668F' },
-  { id: 'fun', name: 'Activities', color: '#4A978B' }, { id: 'stay', name: 'Hotels', color: '#7B6BB5' }]
+  { id: 'food', name: 'Food', slot: 0 }, { id: 'trans', name: 'Transport', slot: 1 }, { id: 'shop', name: 'Shopping', slot: 2 },
+  { id: 'fun', name: 'Activities', slot: 3 }, { id: 'stay', name: 'Hotels', slot: 4 }]
+export const slotColor = (slot: number) => slot >= 0 && slot < 8 ? `var(--s${slot})` : 'var(--s-other)'
+export const freeSlot = (cats: Cat[]) => [0, 1, 2, 3, 4, 5, 6, 7].find(n => !cats.some(c => c.slot === n)) ?? -1
 
 let seq = 0
 export const uid = () => 'x' + Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 5)
@@ -39,7 +44,7 @@ export function blank(): Data {
   return {
     v: 2, items: [], labels: DEFAULT_LABELS.map(l => ({ ...l })), dayLabels: {}, done: {}, bookings: [],
     cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' },
-    rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', period: 'trip', journal: [], trips: []
+    rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', period: 'trip', journal: [], trips: [], budgets: {}
   }
 }
 
@@ -80,7 +85,13 @@ export function clean(o: any): Data | null {
   for (const [k, v] of Object.entries(o.dayLabels || {})) if (isDate(k) && lids.has(v as string)) d.dayLabels[k] = v as string
   for (const [k, v] of Object.entries(o.done || {})) if (v === true) d.done[k] = true
   d.bookings = arr(o.bookings).filter(b => b && isDate(b.date) && typeof b.title === 'string').map(b => ({ id: id(b.id), date: b.date, kind: str(b.kind, 20) || 'Other', title: b.title.slice(0, 120), time: str(b.time, 40), code: str(b.code, 60) }))
-  d.cats = arr(o.cats).filter(c => c && typeof c.name === 'string').map(c => ({ id: id(c.id), name: c.name.slice(0, 40), color: color(c.color, PAL[0]) }))
+  const DEF_SLOT: Record<string, number> = { food: 0, trans: 1, shop: 2, fun: 3, stay: 4 }, used = new Set<number>()
+  d.cats = arr(o.cats).filter(c => c && typeof c.name === 'string').map(c => {
+    let slot = Number.isInteger(c.slot) && c.slot >= -1 && c.slot < 8 ? c.slot : DEF_SLOT[c.id] ?? -2
+    if (slot === -2) { slot = [0, 1, 2, 3, 4, 5, 6, 7].find(n => !used.has(n)) ?? -1 }
+    if (slot >= 0) used.add(slot)
+    return { id: id(c.id), name: c.name.slice(0, 40), slot }
+  })
   if (!d.cats.length && !Array.isArray(o.cats)) d.cats = DEFAULT_CATS.map(c => ({ ...c }))
   d.expenses = arr(o.expenses).filter(e => e && isDate(e.date) && typeof e.amount === 'number' && isFinite(e.amount) && e.amount > 0).map(e => ({
     id: id(e.id), date: e.date, title: str(e.title, 120), cat: typeof e.cat === 'string' ? e.cat : null, amount: Math.round(e.amount * 100) / 100,
@@ -91,6 +102,11 @@ export function clean(o: any): Data | null {
   d.hkd = num(o.hkd, 7.8); d.hkdStr = str(o.hkdStr, 12) || String(d.hkd)
   d.period = ['trip', 'month', 'all'].includes(o.period) ? o.period : 'trip'
   d.journal = arr(o.journal).filter(j => j && isDate(j.date)).map(j => ({ id: id(j.id), date: j.date, who: j.who === 'b' ? 'b' : 'a', text: str(j.text, 5000), photos: arr(j.photos).filter(p => typeof p === 'string').slice(0, 24) }))
+  for (const [k, v] of Object.entries(o.budgets || {})) {
+    if (k !== 'month' && !/^trip:[\w-]{1,40}$/.test(k)) continue
+    const n = (x: any) => typeof x === 'number' && isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null
+    const b = { a: n((v as any)?.a), b: n((v as any)?.b) }; if (b.a || b.b) d.budgets[k] = b
+  }
   d.trips = arr(o.trips).filter(t => t && isDate(t.start) && isDate(t.end)).map(t => ({ id: id(t.id), name: str(t.name, 60) || 'Trip', start: t.start, end: t.end >= t.start ? t.end : t.start }))
   return d
 }
