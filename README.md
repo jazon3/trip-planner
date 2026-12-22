@@ -6,6 +6,7 @@ Live at **https://jazon3.github.io/trip-planner/**.
 - **Day:** morning, afternoon and evening plans; tap the circle to stamp something done; an Up next card with directions on today.
 - **Calendar:** any month, with trips shaded and coloured dots for what's planned.
 - **Ideas:** everything not on a day yet, with search and a filter by label; open one to read its notes and put it on any date.
+- **Scenes, buddies and souvenirs:** each day opens with a drawing of where you are under a sky that follows the clock. Two animals you choose live in it and react to the day, finished days are postmarked, and each finished plan puts a matching souvenir on a shelf in the Journal.
 - **Money:** shared spending for two people in RMB, HK dollars, Macau patacas or US dollars, shown in US dollars at your own rates, with day, week, month and trip budgets for each person, red warnings when one is broken, a monthly recap, a budget pie each, your own categories and a running "who owes whom".
 - **Journal:** a few lines and photos for each day, from either of you.
 - **Bookings:** trains, flights and hotels on their day, with ticket photos that open offline.

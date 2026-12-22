@@ -21,7 +21,7 @@ export type Trip = { id: string; name: string; start: string; end: string }
 export type Period = 'day' | 'week' | 'month' | 'trip' | 'all'
 export type Data = {
   v: 2; items: Item[]; labels: Label[]; dayLabels: Record<string, string>; done: Record<string, boolean>
-  bookings: Booking[]; cats: Cat[]; expenses: Exp[]; names: { a: string; b: string }
+  bookings: Booking[]; cats: Cat[]; expenses: Exp[]; names: { a: string; b: string }; buds: { a: string; b: string }
   rate: number; rateStr: string; hkd: number; hkdStr: string; mop: number; mopStr: string; period: Period
   budgets: Record<string, Budget>  // 'day', 'week' and 'month' for every one of those, 'trip:<id>' for a trip
   journal: Entry[]; trips: Trip[]
@@ -55,7 +55,7 @@ export const rateOf = (d: Data, c: Cur) => (c === 'CNY' ? d.rate : c === 'HKD' ?
 export function blank(): Data {
   return {
     v: 2, items: [], labels: DEFAULT_LABELS.map(l => ({ ...l })), dayLabels: {}, done: {}, bookings: [],
-    cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' },
+    cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' }, buds: { a: 'cat', b: 'bunny' },
     rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', mop: 8.03, mopStr: '8.03', period: 'trip', journal: [], trips: [], budgets: {}, gone: [], locks: true
   }
 }
@@ -110,6 +110,8 @@ export function clean(o: any): Data | null {
     id: id(e.id), date: e.date, title: str(e.title, 120), cat: typeof e.cat === 'string' ? e.cat : null, amount: Math.round(e.amount * 100) / 100,
     cur: CURS.includes(e.cur) ? e.cur : 'CNY', paid: e.paid === 'b' ? 'b' : 'a', split: ['equal', 'payer', 'other'].includes(e.split) ? e.split : 'equal', ...(e.settle ? { settle: true } : {}), ...(e.oneOff === true && !e.settle ? { oneOff: true as const } : {}),
     ...(typeof e.fx === 'number' && isFinite(e.fx) && e.fx > 0 && typeof e.lockedBy === 'string' ? { fx: e.fx, lockedBy: e.lockedBy } : {}) }))
+  const bud = (k: any, or: string) => ['cat', 'shiba', 'bunny', 'bear', 'panda', 'penguin', 'frog', 'capy'].includes(k) ? k as string : or
+  d.buds = { a: bud(o.buds?.a, 'cat'), b: bud(o.buds?.b, 'bunny') }
   d.names = { a: str(o.names?.a, 30) || 'You', b: str(o.names?.b, 30) || 'Girlfriend' }
   const num = (v: unknown, f: number) => typeof v === 'number' && v > 0 && isFinite(v) ? v : f
   d.rate = num(o.rate, 7.1); d.rateStr = str(o.rateStr, 12) || String(d.rate)

@@ -396,7 +396,7 @@ input[type=date] { min-width: 0; width: 100%; }
 .one-tag { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; background: var(--sunk); font-size: 13px; font-weight: 600; }
 
 /* The scene at the top of a day (drawn in art.tsx). Its sky follows the time of day. */
-.scene-box { position: relative; height: 116px; margin: 12px 0 0; border-radius: 20px; overflow: hidden; background: linear-gradient(var(--sk1), var(--sk2)); }
+.scene-box { position: relative; height: 128px; margin: 12px 0 0; border-radius: 20px; overflow: hidden; background: linear-gradient(var(--sk1), var(--sk2)); }
 .scene { position: absolute; right: 0; bottom: 0; height: 100%; width: auto; max-width: none; overflow: visible; }
 .lit { display: none; fill: #ffd98a; }
 .sky-dawn { --sk1: #cfe0f0; --sk2: #fde3cc; --far: #e0c9cd; --mid: #b9a0b8; --near: #6f6a92; --water: #c3b3c9; --glint: #fff4e6; --sun: #f6b27a; --boat: #7a4b57; --sail: #f7d9b4; --hole: #fbe3cf; --post: #5b3a55; }
@@ -445,3 +445,55 @@ input[type=date] { min-width: 0; width: 100%; }
 .journal .photos img { padding: 7px 7px 22px; border-radius: 2px; background: #fff; box-shadow: 0 1px 4px rgba(20, 40, 70, .35); aspect-ratio: 5 / 6; transform: rotate(-2deg); }
 .journal .photos :nth-child(even) { transform: rotate(1.8deg); } .journal .photos :nth-child(3n) { transform: rotate(-.8deg); }
 @media (min-width: 700px) { .journal .photos { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Buddies */
+.bud, .bud-head, .bud .arm, .blink, .sweat, .zzz { transform-box: fill-box; transform-origin: 50% 100%; }
+.bud .arm { transform-origin: 50% 15%; } .blink { transform-origin: center; }
+.buddy { display: block; overflow: visible; flex: none; }
+.bud.dance .arm.l { transform: rotate(140deg); } .bud.dance .arm.r { transform: rotate(-140deg); }
+.bud.worried .arm.l { transform: rotate(155deg) translateY(-3px); } .bud.worried .arm.r { transform: rotate(-155deg) translateY(-3px); }
+.zzz { color: #fff; }
+.crew-btn { position: absolute; right: 0; bottom: 0; width: 160px; height: 96px; border: 0; background: none; border-radius: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  .blink { animation: blink 4.6s infinite; } g + g > .bud .blink { animation-delay: 1.7s; }
+  .bud.idle, .bud.sleep { animation: breathe 3.4s ease-in-out infinite alternate; }
+  .bud.dance { animation: dance .34s ease-in-out 12 alternate; }
+  .bud.worried { animation: fret .16s linear 10 alternate; } .sweat { animation: sweat 1.7s ease-in infinite; }
+  .zzz { animation: zzz 3.4s ease-in-out infinite; } .bob { animation: bob 2.8s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
+  .keep-pop { animation: keep-pop .55s cubic-bezier(.2, 1.7, .4, 1); }
+  @keyframes blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(.1); } }
+  @keyframes breathe { to { transform: scale(1.012, .978); } }
+  @keyframes dance { from { transform: translateY(0) rotate(-6deg) scaleY(.96); } to { transform: translateY(-8px) rotate(6deg); } }
+  @keyframes fret { from { transform: translateX(-1px); } to { transform: translateX(1px); } }
+  @keyframes sweat { 0% { transform: translateY(-3px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(9px); opacity: 0; } }
+  @keyframes zzz { 0% { transform: translate(-3px, 5px) scale(.7); opacity: 0; } 40%, 70% { opacity: 1; } 100% { transform: translate(3px, -5px); opacity: 0; } }
+  @keyframes bob { from { transform: translateY(-1px) rotate(-.8deg); } to { transform: translateY(2px) rotate(.8deg); } }
+  @keyframes keep-pop { from { transform: scale(.2) rotate(-40deg); } }
+}
+.stand { position: relative; margin-top: 34px; }
+.peek { position: absolute; right: 14px; bottom: 100%; display: flex; gap: 4px; padding: 0; border: 0; background: none; }
+.peek > span { position: relative; display: block; width: 46px; height: 41px; }
+.peek .buddy { position: absolute; left: 0; top: 0; clip-path: inset(-20px -10px 14px -10px); }
+.peek i { position: absolute; bottom: -6px; left: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(40, 50, 80, .3); } .peek i + i { left: 27px; }
+.pie-name { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.who { display: flex; align-items: center; gap: 7px; }
+.bud-stage { display: flex; justify-content: center; gap: 12px; padding: 14px 0 0; border-radius: 18px; background: linear-gradient(var(--sk1) 0 70%, var(--mid) 70%); }
+.bud-stage button { padding: 0; border: 0; background: none; }
+.bud-pick > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.bud-pick button { display: grid; justify-items: center; gap: 2px; padding: 8px 2px 6px; border: 2px solid transparent; border-radius: 14px; background: var(--sunk); font-size: 13px; font-weight: 600; }
+.bud-pick button[aria-pressed=true] { border-color: var(--pri); background: var(--hl-soft); }
+.bud-more { gap: 8px; }
+/* Souvenirs */
+.line-keep { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: var(--wall); }
+.keep-pop { flex: none; margin: -6px 0 -6px -4px; }
+:root { --wall: #c9d9e8; --board: #b98a62; --board-2: #94694a; }
+:root[data-theme=dark] { --wall: #3d5474; --board: #8d6a4e; --board-2: #6b4e39; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --wall: #3d5474; --board: #8d6a4e; --board-2: #6b4e39; } }
+.shelf { margin: 16px 0 6px; }
+.shelf h2 { justify-content: space-between; } .shelf h2 .small { font: 400 14px Barlow, sans-serif; }
+.boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); grid-auto-rows: 74px; min-height: 160px; align-content: start; border: 6px solid var(--board); border-bottom-width: 2px; border-radius: 12px; background: repeating-linear-gradient(var(--wall) 0 62px, var(--board) 62px 69px, var(--board-2) 69px 71px, color-mix(in srgb, var(--wall) 82%, #1c2a3d) 71px 74px); }
+.boards button { padding: 0 0 9px; border: 0; background: none; display: grid; place-items: end center; }
+.boards p { grid-column: 1 / -1; align-self: center; text-align: center; padding: 0 16px 10px; color: var(--ink); }
+.shelf .link { margin-top: 8px; }
+.keep-big { display: grid; place-items: center; padding: 14px; border-radius: 18px; background: var(--wall); }
+.center-t { text-align: center; }

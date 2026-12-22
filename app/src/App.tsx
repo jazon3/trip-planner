@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type React from 'react'
 import { Scene, Postmark, SlotArt, KindArt, sceneFor, skyAt } from './art'
+import { Buddy, BUDDIES, type BuddyKind, type Mood } from './buddies'
+import { Keep, keepFor, keepName } from './souvenirs'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
 import { type Data, type Item, type Exp, type Entry, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
 
@@ -20,7 +22,7 @@ const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
 type View = 'day' | 'cal' | 'ideas' | 'money' | 'journal'
-type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string }
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* Panels opened from another panel go back to it; the rest close. */
@@ -158,7 +160,7 @@ export default function App() {
   const today = iso(new Date())
   const [ui, setUi] = useState({ view: 'day' as View, date: today, month: today.slice(0, 7) })
   const [sheet, setSheet] = useState<Sheet>(null)
-  const [toast, setToast] = useState<{ m: string; undo?: boolean; reload?: boolean; bad?: boolean } | null>(first.note ? { m: first.note } : null)
+  const [toast, setToast] = useState<{ m: string; undo?: boolean; reload?: boolean; bad?: boolean; keep?: Item } | null>(first.note ? { m: first.note } : null)
   const [wide, setWide] = useState(() => matchMedia('(min-width: 720px)').matches)
   const [compact, setCompact] = useState(false), [headH, setHeadH] = useState(0), head = useRef<HTMLElement>(null)
   const [canInstall, setCanInstall] = useState(!!window.__bip)
@@ -176,6 +178,8 @@ export default function App() {
     mq.addEventListener('change', look); mo.observe(document.documentElement, { attributeFilter: ['data-theme'] }); document.addEventListener('visibilitychange', up)
     return () => { mq.removeEventListener('change', look); mo.disconnect(); document.removeEventListener('visibilitychange', up) }
   }, [])
+  const [cheer, setCheer] = useState(false), ct = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), [allKeeps, setAllKeeps] = useState(false)
+  const hop = () => { clearTimeout(ct.current); setCheer(true); ct.current = setTimeout(() => setCheer(false), 2400) }
   const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
 
@@ -205,7 +209,7 @@ export default function App() {
   }, [sheet])
 
   /* ---------- saving and undo ---------- */
-  const say = (m: string, opt: { undo?: boolean; reload?: boolean; bad?: boolean } = {}) => { clearTimeout(tt.current); setToast({ m, ...opt }); tt.current = setTimeout(() => setToast(null), opt.undo || opt.bad ? 6000 : opt.reload ? 15000 : 2600) }
+  const say = (m: string, opt: { undo?: boolean; reload?: boolean; bad?: boolean; keep?: Item } = {}) => { clearTimeout(tt.current); setToast({ m, ...opt }); tt.current = setTimeout(() => setToast(null), opt.undo || opt.bad ? 6000 : opt.reload ? 15000 : 2600) }
   const up = (p: Partial<Data>) => setS(o => ({ ...o, ...p }))
   const act = (p: Partial<Data>, msg: string) => { hist.current.push(s); if (hist.current.length > 40) hist.current.shift(); setS(o => ({ ...o, ...p })); say(msg, { undo: true }) }
   const undo = () => { const prev = hist.current.pop(); if (prev) { setS(prev); say('Undone') } }
@@ -365,13 +369,18 @@ export default function App() {
   const dayDone = (x: string, done = s.done) => { const its = s.items.filter(i => i.date === x); return its.length > 0 && its.every(i => done[i.id]) }
   const placeOf = (x: string) => L(s.dayLabels[x] || null)?.name || tripOf(x)?.name || 'Day done'
   const postmark = (x: string, waves = false) => <Postmark id={x + (waves ? 'w' : '')} place={placeOf(x)} date={[String(pd(x).getDate()), MON[pd(x).getMonth()].toUpperCase(), String(pd(x).getFullYear())]} waves={waves} />
-  const toggle = (id: string) => {
-    const done = { ...s.done }, on = !done[id], x = s.items.find(i => i.id === id)?.date
+  // Every finished plan puts a keepsake on the shelf. The shelf is worked out from what's done, so un-ticking takes it back.
+  const toggle = (id: string, after = '') => {
+    const done = { ...s.done }, on = !done[id], it = s.items.find(i => i.id === id), x = it?.date
     if (on) done[id] = true; else delete done[id]
-    up({ done })
-    if (on && x && dayDone(x, done)) { say(`That’s all of ${short(x)} done. Postmarked.`); return true }
-    return false
+    up({ done }); if (!on || !it || !x) return
+    hop(); say(dayDone(x, done) ? `${keepName(keepFor(it))} for your shelf. That’s all of ${short(x)} done!` : `${keepName(keepFor(it))} for your shelf.${after}`, { keep: it })
   }
+  const kindOf = (w: 'a' | 'b') => s.buds[w] as BuddyKind
+  const isOver = (w: 'a' | 'b') => standing(s.expenses, w, today).some(x => x.over)
+  const hr = new Date().getHours(), asleep = hr >= 23 || hr < 6
+  const moodOn = (w: 'a' | 'b', x: string): Mood => cheer || dayDone(x) ? 'dance' : x !== today ? 'idle' : isOver(w) ? 'worried' : asleep ? 'sleep' : 'idle'
+  const face = (w: 'a' | 'b', size = 28) => <Buddy kind={kindOf(w)} who={w} size={size} head />
   const openEdit = (it: Item) => { setEd({ ...it }); setSheet({ t: 'edit', id: it.id }) }
   const saveEdit = () => {
     if (!ed) return; const text = ed.text.trim(); if (!text) { say('Give it a name first'); return }
@@ -485,7 +494,8 @@ export default function App() {
     <section className="sheet" aria-label={`Plan for ${long(sel)}`} onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
       onTouchEnd={e => { const dx = e.changedTouches[0].clientX - touch.current.x, dy = e.changedTouches[0].clientY - touch.current.y; if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) goDay(addD(sel, dx < 0 ? 1 : -1)) }}>
       <div className={'scene-box sky-' + sky}>
-        <Scene kind={sceneFor(lab?.name || '')} sky={sky} />
+        <Scene kind={sceneFor(lab?.name || '')} sky={sky} pair={{ a: kindOf('a'), b: kindOf('b'), ma: moodOn('a', sel), mb: moodOn('b', sel) }} />
+        <button className="crew-btn" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }} />
         {dayDone(sel) ? <span key={sel} className="scene-mark">{postmark(sel, true)}<span className="vh">{short(sel)} is finished</span></span>
           : sel === today && soon && <button className="luggage" onClick={() => goDay(soon.start)}><b>{soonIn}</b><span>{soonIn === 1 ? 'day' : 'days'} to<br />{soon.name}</span></button>}
       </div>
@@ -505,7 +515,7 @@ export default function App() {
           {via(nxt) && <p className="next-v">{via(nxt)}</p>}
           <div className="row-btns">
             <a className="btn primary" href={dr.url} target="_blank" rel="noopener">{dr.label}</a>
-            <button className="btn" onClick={() => { if (!toggle(nxt.id)) say('Stamped. On to the next one.') }}>Mark done</button>
+            <button className="btn" onClick={() => { toggle(nxt.id, ' On to the next one.') }}>Mark done</button>
           </div>
         </div>) })()}
 
@@ -529,6 +539,7 @@ export default function App() {
                 {via(it) && <span className="line-v">{via(it)}</span>}
                 {twin && <span className="flag">Also in the {slotName(twin.slot).toLowerCase()}. Duplicate?</span>}
               </button>
+              {done && <span className="line-keep" title={keepName(keepFor(it))}><Keep k={keepFor(it)} id={it.id} size={30} /></span>}
               {it.label !== lid && L(it.label) && <span className="tag" style={{ borderColor: col }} title={L(it.label)?.name}>{L(it.label)?.tag}</span>}
             </div>) })}
           {!its.length && <p className="empty-slot">Nothing planned</p>}
@@ -584,6 +595,7 @@ export default function App() {
   const moneyView = (
     <section className="bill" aria-label="Money">
       <section className={'stand' + (overs.length ? ' bad' : '')} aria-label="Your budgets now">
+        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{(['a', 'b'] as const).map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? '#454b66' : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
         {overs.length > 0 && <p className="stand-h"><Warn size={20} />{isYou(who(me)) ? 'You’re over budget' : `${who(me)} is over budget`}</p>}
         {anyBudget ? <>
           {now.map(x => { const k = (x.key.startsWith('trip:') ? 'trip' : x.key) as Data['period']; return (
@@ -611,7 +623,7 @@ export default function App() {
         <div className="pies">
           {(['a', 'b'] as const).map(w => { const sl = personSlices(w), spent = sl.reduce((n, x) => n + x.value, 0), b = bud?.[w] || null, left = b ? b - spent : null; return (
             <div key={w} className={'pie-cell' + (left !== null && left < -.005 ? ' bad' : '')}>
-              <p className="pie-name">{who(w)}</p>
+              <p className="pie-name">{face(w)}{who(w)}</p>
               <Pie slices={sl} budget={b} picked={pick?.w === w ? pick.k : null} onPick={k => setPick(p => p?.w === w && p.k === k ? null : { w, k })}
                 label={`${poss(who(w))} spending, ${periodName}: ${sl.filter(x => x.value).map(x => `${x.name} ${fd(x.value)}`).join(', ') || 'nothing yet'}${b ? `. ${left! >= 0 ? fd(left!) + ' left' : fd(-left!) + ' over'} of ${fd(b)}` : ''}`}>
                 {b ? (left! >= -.005 ? <><b>{fd(Math.max(0, left!))}</b><span>left</span></> : <><b className="over"><Warn size={13} />{fd(-left!)}</b><span>over</span></>)
@@ -659,16 +671,22 @@ export default function App() {
   )
 
   /* ---------- Journal ---------- */
+  const keeps = s.items.filter(i => i.date && s.done[i.id]).sort((x, y) => y.date!.localeCompare(x.date!))
   const journalView = (
     <section className="journal" aria-label="Journal">
       <button className="btn primary full" onClick={() => setSheet({ t: 'journal' })}>{hasDraft ? 'Finish writing about' : 'Write about'} {short(sel)}</button>
+      <section className="shelf" aria-label="Souvenirs">
+        <h2 className="plain">Souvenirs<span className="mute small">{keeps.length ? `${keeps.length} so far` : 'None yet'}</span></h2>
+        <div className="boards">{(allKeeps ? keeps : keeps.slice(0, wide ? 36 : 15)).map(i => <button key={i.id} aria-label={`${keepName(keepFor(i))}, from ${i.text}`} onClick={() => setSheet({ t: 'keep', id: i.id })}><Keep k={keepFor(i)} id={i.id} size={48} /></button>)}{!keeps.length && <p>Finish a plan and its souvenir lands here.</p>}</div>
+        {keeps.length > (wide ? 36 : 15) && <button className="link" onClick={() => setAllKeeps(!allKeeps)}>{allKeeps ? 'Show fewer' : `See all ${keeps.length}`}</button>}
+      </section>
       {!s.journal.length && <div className="empty"><p className="pen big">Your days, in your own words</p><p>At the end of a day, add a few photos and a line or two. You can each write your own entry. Everything stays on this phone, even offline, so save a backup from More now and then.</p></div>}
       {[...new Set(s.journal.map(j => j.date))].sort().reverse().map(x => (
         <div key={x}>
           <h3 className="date-h">{long(x)}</h3>
           {s.journal.filter(j => j.date === x).map(j => (
             <article key={j.id} className="entry">
-              <div className="entry-top"><p className="who" style={{ color: j.who === 'a' ? 'var(--sky-ink)' : 'var(--dusk-ink)' }}>{who(j.who)}</p>
+              <div className="entry-top"><p className="who" style={{ color: j.who === 'a' ? 'var(--sky-ink)' : 'var(--dusk-ink)' }}>{face(j.who, 32)}{who(j.who)}</p>
                 <button className="x" aria-label={`Delete ${who(j.who)}'s entry from ${short(x)}`} onClick={() => act({ journal: s.journal.filter(z => z.id !== j.id), gone: [...s.gone, j.id] }, 'Entry deleted')}><X /></button></div>
               {j.text && <p className="entry-t">{j.text}</p>}
               {!!j.photos.length && <div className="photos">{j.photos.map(p => <Photo key={p} id={p} alt={`Photo from ${short(x)}`} />)}</div>}
@@ -839,6 +857,15 @@ export default function App() {
         {oneOffSwitch(!!e.oneOff, v => up({ expenses: s.expenses.map(x => { if (x.id !== e.id) return x; const { oneOff: _o, ...rest } = x; return v ? { ...rest, oneOff: true as const } : rest }) }))}
         <div className="two"><button className="btn" onClick={() => { removeExpense(e); setSheet(null) }}>Delete</button><button className="btn primary" onClick={() => setSheet(null)}>Done</button></div>
       </> }
+    if (sheet.t === 'buds') return <>
+      <div className="bud-stage sky-day">{(['a', 'b'] as const).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
+      {(['a', 'b'] as const).map(w => <div key={w} className="bud-pick" role="group" aria-label={`Buddy for ${who(w)}`}><p className="pen">{who(w)}</p>
+        <div>{(Object.keys(BUDDIES) as BuddyKind[]).map(k => <button key={k} aria-pressed={kindOf(w) === k} onClick={() => { up({ buds: { ...s.buds, [w]: k } }); hop() }}><Buddy kind={k} who={w} size={44} head /><span>{BUDDIES[k].name}</span></button>)}</div></div>)}
+      <button className="btn primary full" onClick={() => setSheet(null)}>Done</button>
+    </>
+    if (sheet.t === 'keep') { const i = s.items.find(x => x.id === sheet.id); if (!i || !i.date) return null
+      return <><div className="keep-big"><Keep k={keepFor(i)} id={i.id} size={150} /></div><p className="center-t">From <b>{i.text}</b>, {long(i.date)}</p>
+        <button className="btn primary full" onClick={() => { setSheet(null); goDay(i.date!) }}>Go to that day</button></> }
     if (sheet.t === 'cats') return <>
       <p className="small">Name them however you like. New categories take the next chart colour; tap a colour to change it. The first eight colours are picked to stay distinct for colour-blind eyes too.</p>
       {s.cats.map(c => (
@@ -895,6 +922,7 @@ export default function App() {
       <button className="btn primary full" onClick={saveEdit}>Save</button>
     </>
     if (sheet.t === 'more') return <>
+      <button className="btn full bud-more" onClick={() => setSheet({ t: 'buds' })}>{face('a', 30)}{face('b', 30)}Choose your buddies</button>
       <div className="more-group">
         <h3 className="date-h">Two phones</h3>
         <p className="small">Each of you logs on your own phone. Send your file in any chat, and the other person adds it here. Nothing is replaced or counted twice.</p>
@@ -998,7 +1026,7 @@ export default function App() {
   }
   const titles: Record<string, string> = {
     add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
-    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', buds: 'Your buddies', keep: (() => { const i = s.items.find(x => sheet?.t === 'keep' && x.id === sheet.id); return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
   }
 
   const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['journal', 'Journal']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['journal', 'Journal']]) as [View, string][]
@@ -1028,7 +1056,7 @@ export default function App() {
       </Drawer>
 
       <div className={'toast' + (toast ? ' on' : '') + (sheet ? ' top' : '') + (toast?.bad ? ' bad' : '')} role="status" aria-live="polite">
-        {toast?.bad && <Warn size={18} />}<span>{toast?.m}</span>
+        {toast?.bad && <Warn size={18} />}{toast?.keep && <span key={toast.keep.id} className="keep-pop"><Keep k={keepFor(toast.keep)} id={toast.keep.id} size={46} /></span>}<span>{toast?.m}</span>
         {toast?.undo && <button onClick={() => { setToast(null); undo() }}>Undo</button>}
         {toast?.reload && <button onClick={() => location.reload()}>Reload</button>}
       </div>
