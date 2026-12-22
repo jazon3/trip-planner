@@ -18,12 +18,12 @@ const SLOTS: [string, string][] = [['am', 'Morning'], ['pm', 'Afternoon'], ['eve
 const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])[1]
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
-type View = 'day' | 'cal' | 'money' | 'journal'
-type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' }
+type View = 'day' | 'cal' | 'ideas' | 'money' | 'journal'
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* Panels opened from another panel go back to it; the rest close. */
-const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'edit' ? { t: 'detail', id: s.id }
+const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'edit' || s?.t === 'place' ? { t: 'detail', id: s.id }
   : s?.t === 'photo' ? { t: 'ticket', id: s.of } : s?.t === 'merge' ? { t: 'more' } : null
 const depthOf = (s: Sheet) => !s ? 0 : parentOf(s) ? 2 : 1
 
@@ -85,6 +85,7 @@ const ICONS: Record<string, string> = {
   day: 'M4 6.5h16v13H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4',
   cal: 'M4 6.5h16v13H4zM4 10.5h16M8 14h2M11 14h2M14 14h2M8 17h2M11 17h2',
   money: 'M3.5 7h17v11h-17zM3.5 10.5h17M7 14.5h4',
+  ideas: 'M9.5 17.5h5M10.3 20.5h3.4M12 3.2a5.8 5.8 0 0 0-3.5 10.4c.7.6 1 1.2 1 2h5c0-.8.3-1.4 1-2A5.8 5.8 0 0 0 12 3.2z',
   journal: 'M6 3.5h11a1.5 1.5 0 0 1 1.5 1.5v15l-3.5-2-3.5 2-3.5-2-3.5 2V5A1.5 1.5 0 0 1 6 3.5zM8.5 8h7M8.5 11.5h7'
 }
 const Chev = ({ d }: { d: 'l' | 'r' }) => <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d={d === 'l' ? 'M11 3 5 9l6 6' : 'm7 3 6 6-6 6'} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -165,6 +166,7 @@ export default function App() {
   const [mg, setMg] = useState<(Backup & { flip: boolean; sure: boolean }) | null>(null), mergeIn = useRef<HTMLInputElement>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>(loadDrafts)
   useEffect(() => { saveDrafts(drafts) }, [drafts])
+  const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
 
   // Tapping Undo in a message isn't a tap outside the open panel. Noted as the tap starts, since the button is gone by the time it ends.
@@ -244,6 +246,7 @@ export default function App() {
     const i = onDay.indexOf(it), prev = it.date === sel && i > 0 ? onDay[i - 1] : null
     return { url: mapsDir(prev, it), label: prev ? (prev.text.length > 20 ? 'Directions from the last stop' : `Directions from ${prev.text}`) : 'Directions from where you are' }
   }
+  const bank = s.items.filter(i => i.date === null)
   const nxt = sel === today ? onDay.find(i => !s.done[i.id]) : undefined
   const routeOk = onDay.length >= 2 && !onDay.some(i => MAINLAND.includes(i.label || ''))
   const routes: { label: string; url: string }[] = []
@@ -317,15 +320,16 @@ export default function App() {
   }
   const settle = () => { const id = uid(), lock = (e: Exp): Exp => e.fx ? e : { ...e, fx: per(e.cur), lockedBy: id }; act({ expenses: [...s.expenses.map(lock), lock({ id, date: today, title: 'Settled up', cat: null, amount: Math.round(Math.abs(owe) * 100) / 100, cur: 'USD', paid: owe > 0 ? 'b' : 'a', split: 'other', settle: true })] }, 'Settled up. You’re all square.') }
   const removeExpense = (e: Exp) => act({ expenses: dropExpense(s.expenses, e.id), gone: [...s.gone, e.id] }, 'Expense deleted')
-  const place = (b: Item, slot: string) => { up({ items: s.items.map(x => x.id === b.id ? { ...x, date: sel, slot } : x) }); setSheet(null); say(`Added to ${slotName(slot).toLowerCase()}`) }
+  const putOn = (b: Item, date: string, slot: string) => { setSheet(null); act({ items: [...s.items.filter(x => x.id !== b.id), { ...b, date, slot }] }, `Put on ${short(date)}, ${slotName(slot).toLowerCase()}`) }
+  const place = (b: Item, slot: string) => putOn(b, sel, slot)
   const toggle = (id: string) => { const done = { ...s.done }; if (done[id]) delete done[id]; else done[id] = true; up({ done }) }
   const openEdit = (it: Item) => { setEd({ ...it }); setSheet({ t: 'edit', id: it.id }) }
   const saveEdit = () => {
     if (!ed) return; const text = ed.text.trim(); if (!text) { say('Give it a name first'); return }
     const dated = !!ed.date && isDate(ed.date)
     const next = { ...ed, text: text.slice(0, 200), date: dated ? ed.date : null, slot: dated ? (ed.slot || 'am') : null, line: ed.line.trim(), time: ed.time.trim(), note: ed.note.trim(), local: ed.local.trim() }
-    const exists = s.items.some(i => i.id === ed.id)
-    up({ items: exists ? s.items.map(i => i.id === ed.id ? next : i) : [...s.items, next] }); setSheet(null); say('Saved')
+    const was = s.items.find(i => i.id === ed.id), moved = !was || was.date !== next.date || was.slot !== next.slot // a moved plan goes last in its new place
+    up({ items: moved ? [...s.items.filter(i => i.id !== ed.id), next] : s.items.map(i => i.id === ed.id ? next : i) }); setSheet(null); say('Saved')
   }
   const copyPlan = () => {
     const t = curTrip, from = t ? t.start : sel, to = t ? t.end : sel
@@ -394,6 +398,7 @@ export default function App() {
   const titleFor = () => {
     if (!wide && ui.view === 'cal') return [String(cy), MONL[cm - 1]]
     if (!wide && ui.view === 'money') return [`${nA} and ${nB}`, 'Money']
+    if (!wide && ui.view === 'ideas') return [`${bank.length} not on a day yet`, 'Ideas']
     if (!wide && ui.view === 'journal') return [`${s.journal.length} entr${s.journal.length === 1 ? 'y' : 'ies'}`, 'Journal']
     return [`${MONL[selD.getMonth()]} ${selD.getFullYear()}${selTrip ? `, ${selTrip.name} day ${Math.round((+selD - +pd(selTrip.start)) / 864e5) + 1}` : ''}`, `${WD[selD.getDay()]} ${selD.getDate()}${compact ? ' ' + MON[selD.getMonth()] : ''}`]
   }
@@ -596,8 +601,53 @@ export default function App() {
     </section>
   )
 
+  /* ---------- Ideas ---------- */
+  const has = (i: Item, words: string[]) => { const hay = `${i.text} ${L(i.label)?.name || ''} ${i.line} ${i.note} ${i.local}`.toLowerCase(); return words.every(x => hay.includes(x)) }
+  const words = iq.toLowerCase().split(/\s+/).filter(Boolean)
+  const labelled = (k: string) => bank.filter(i => (L(i.label)?.id || '') === k)
+  const filters: [string, string, number][] = [['all', 'All', bank.length], ...s.labels.map(l => [l.id, l.name, labelled(l.id).length] as [string, string, number]), ['', 'No label', labelled('').length]]
+  const ilNow = filters.some(([k, , n]) => k === il && n) ? il : 'all'
+  const shown = (ilNow === 'all' ? bank : labelled(ilNow)).filter(i => has(i, words))
+  const onDays = words.length ? s.items.filter(i => i.date && has(i, words)).sort((a, b) => a.date!.localeCompare(b.date!)) : []
+  const addIdea = () => {
+    const text = inew.trim().slice(0, 200); if (!text) return
+    const low = text.toLowerCase(), named = s.labels.find(l => l.name.trim() && low.includes(l.name.trim().toLowerCase()))
+    const label = ilNow !== 'all' && ilNow ? ilNow : named?.id || null
+    up({ items: [{ id: uid(), text, label, date: null, slot: null, line: '', time: '', note: '', local: '' }, ...s.items] })
+    setInew(''); setIq(''); say(label ? `Saved under ${L(label)!.name}` : 'Saved to your ideas')
+  }
+  // Where an idea most likely belongs: the day you're looking at if it's in a trip, or the trip's first day with the same label.
+  const likelyDay = (i: Item) => {
+    if (selTrip || !curTrip || curTrip.end < today) return sel
+    for (let x = curTrip.start; x <= curTrip.end; x = addD(x, 1)) if (i.label && s.dayLabels[x] === i.label) return x
+    return curTrip.start
+  }
+  const ideaCard = (i: Item) => { const l = L(i.label); return (
+    <button key={i.id} className="idea" onClick={() => setSheet({ t: 'detail', id: i.id })}>
+      <span className="grow"><span className="pen">{i.text}</span>
+        {i.date && <span className="small">{short(i.date)}, {slotName(i.slot).toLowerCase()}</span>}
+        {via(i) && <span className="mute small">{via(i)}</span>}
+        {i.note && <span className="mute small idea-note">{i.note}</span>}</span>
+      {l && <span className="tag" style={{ borderColor: l.color }}>{l.tag}</span>}
+    </button>) }
+  const ideasView = (
+    <section className="ideas" aria-label="Ideas">
+      {wide && <h2 className="plain">Ideas</h2>}
+      <form className="inline" onSubmit={e => { e.preventDefault(); addIdea() }}>
+        <label className="vh" htmlFor="newidea">New idea</label><input id="newidea" value={inew} placeholder="Add an idea, no day needed" enterKeyHint="done" autoComplete="off" onChange={e => setInew(e.target.value)} />
+        <button className="btn primary" type="submit">Add</button>
+      </form>
+      {bank.length > 0 || words.length ? <>
+        <label className="vh" htmlFor="findidea">Search ideas and plans</label><input id="findidea" type="search" value={iq} placeholder="Search names and notes" onChange={e => setIq(e.target.value)} />
+        <div className="chips" role="group" aria-label="Show ideas for">{filters.filter(([k, , n]) => k === 'all' || n).map(([k, name, n]) => { const c = L(k)?.color || 'var(--mute)'; return <button key={k || 'none'} aria-pressed={ilNow === k} onClick={() => setIl(k)} style={{ borderColor: k === 'all' ? 'var(--pri)' : c, ...(ilNow === k ? { background: `color-mix(in srgb, ${k === 'all' ? 'var(--pri)' : c} 24%, var(--card))` } : {}) }}>{name} {n}</button> })}</div>
+        <div className="idea-list">{shown.map(ideaCard)}</div>
+        {!shown.length && !onDays.length && <p className="mute">{words.length ? `Nothing matches “${iq.trim()}”.` : 'Nothing here.'}</p>}
+        {!!onDays.length && <><h3 className="date-h">Already on a day, {onDays.length}</h3><div className="idea-list">{onDays.map(ideaCard)}</div></>}
+      </> : <div className="empty"><p className="pen big">No ideas waiting</p><p>Type one above and decide the day later. {s.items.length ? 'Everything you have is already on a day. To park a plan here, open it and choose Back to ideas.' : 'If your plan is on another device, save a backup there and restore it here from More.'}</p></div>}
+    </section>
+  )
+
   /* ---------- drawers ---------- */
-  const bank = s.items.filter(i => i.date === null)
   const ideaRow = (b: Item, slot: string) => { const l = L(b.label); return (
     <button key={b.id} className="idea" onClick={() => place(b, slot)}>
       {l && <span className="tag" style={{ borderColor: l.color }}>{l.tag}</span>}
@@ -617,7 +667,7 @@ export default function App() {
       {choose(sheet.slot, SLOTS, v => setSheet({ t: 'add', slot: v }), 'When in the day')}
       <div className="inline"><label className="vh" htmlFor="idea">New plan</label><input id="idea" value={d.idea} placeholder="Type something new" onChange={e => dd({ idea: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget.nextSibling as HTMLButtonElement)?.click() }} />
         <button className="btn primary" onClick={() => { const t = d.idea.trim(); if (!t) return; up({ items: [...s.items, { id: uid(), text: t.slice(0, 200), label: lid, date: sel, slot: sheet.slot, line: '', time: '', note: '', local: '' }] }); setSheet(null); say(`Added to ${slotName(sheet.slot).toLowerCase()}`) }}>Add</button></div>
-      {!bank.length && <p className="mute small">Ideas you haven't put on a day yet show up here. Open any plan and tap Back to ideas to park it.</p>}
+      {!bank.length && <p className="mute small">Ideas you haven't put on a day yet show up here and in the Ideas tab.</p>}
       {!!match.length && <><h3 className="date-h">{L(lid)?.name} ideas, {match.length}</h3>{match.map(b => ideaRow(b, sheet.slot))}</>}
       {!!rest.length && <><h3 className="date-h">{lid ? 'Everything else' : 'Your ideas'}, {rest.length}</h3>{rest.map(b => ideaRow(b, sheet.slot))}</>}
     </> }
@@ -695,7 +745,7 @@ export default function App() {
       <div className="two">
         <button className="btn" onClick={() => openEdit(det)}>Edit</button>
         {det.date ? <button className="btn" onClick={() => { act({ items: s.items.map(x => x.id === det.id ? { ...x, date: null, slot: null } : x) }, 'Moved back to your ideas'); setSheet(null) }}>Back to ideas</button>
-          : <button className="btn" onClick={() => { setSheet(null); place(det, 'am') }}>Put on {short(sel)}</button>}
+          : <button className="btn" onClick={() => setSheet({ t: 'place', id: det.id, date: likelyDay(det), slot: 'am' })}>Put on a day</button>}
         <button className="btn" onClick={() => { const cp = { ...det, id: uid() }; up({ items: [...s.items, cp] }); setSheet(null); say('Copy added') }}>Duplicate</button>
         <button className="btn" onClick={() => { act({ items: s.items.filter(x => x.id !== det.id) }, `Deleted ${det.text}`); setSheet(null) }}>Delete</button>
       </div>
@@ -758,6 +808,20 @@ export default function App() {
       <button className="btn primary full" onClick={() => { const b = { ...s.budgets }; if (na > 0 || nb > 0) b[budgetKey] = { a: na > 0 ? Math.round(na * 100) / 100 : null, b: nb > 0 ? Math.round(nb * 100) / 100 : null, cur: 'USD' }; else delete b[budgetKey]; up({ budgets: b }); setSheet(null); say(na > 0 || nb > 0 ? 'Budgets saved' : 'Budgets cleared') }}>Save budgets</button>
       {(bud?.a || bud?.b) && <button className="btn full" onClick={() => { const b = { ...s.budgets }; delete b[budgetKey]; act({ budgets: b }, 'Budgets removed'); setSheet(null) }}>Remove these budgets</button>}
     </> }
+    if (sheet.t === 'place') { const it = s.items.find(i => i.id === sheet.id); if (!it) return null
+      const tr = tripOf(sheet.date) || (curTrip && curTrip.end >= today ? curTrip : null), days: string[] = []
+      if (tr) for (let x = tr.start; x <= tr.end && days.length < 32; x = addD(x, 1)) days.push(x)
+      const there = s.items.filter(i => i.date === sheet.date && i.slot === sheet.slot)
+      return <>
+        {days.length > 0 && days.length < 32 && <><span className="small">{tr!.name}</span>
+          <div className="days-pick" role="group" aria-label={`Days in ${tr!.name}`}>{days.map(x => { const n = s.items.filter(i => i.date === x).length, l = L(s.dayLabels[x]); return (
+            <button key={x} aria-pressed={x === sheet.date} aria-label={`${long(x)}${l ? `, ${l.name}` : ''}, ${n || 'no'} plan${n === 1 ? '' : 's'}`} onClick={() => setSheet({ ...sheet, date: x })}>
+              <span>{WD[pd(x).getDay()]}</span><b>{pd(x).getDate()}</b><i style={{ background: l?.color || 'transparent' }} /><span>{n ? `${n} plan${n === 1 ? '' : 's'}` : 'free'}</span></button>) })}</div></>}
+        <label className="field">{days.length ? 'Or any other date' : 'Date'}<input type="date" value={sheet.date} onChange={e => { if (isDate(e.target.value)) setSheet({ ...sheet, date: e.target.value }) }} /></label>
+        {choose(sheet.slot, SLOTS, v => setSheet({ ...sheet, slot: v }), 'When in the day')}
+        <p className="mute small">{there.length ? `Already there: ${there.map(i => i.text).join(', ')}.` : `Nothing else that ${slotName(sheet.slot).toLowerCase()} yet.`}</p>
+        <button className="btn primary full" onClick={() => putOn(it, sheet.date, sheet.slot)}>Put on {short(sheet.date)}, {slotName(sheet.slot).toLowerCase()}</button>
+      </> }
     if (sheet.t === 'order') return <>
       <p className="small">Drag a handle or tap the arrows. Directions and the Google Maps route follow this order.</p>
       <Order items={onDay} move={moveItem} />
@@ -803,12 +867,12 @@ export default function App() {
   }
   const titles: Record<string, string> = {
     add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
-    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', copy: 'Your plan as text', budget: budgetKey === 'month' ? 'Monthly budgets' : `Budgets for ${curTrip?.name || 'this trip'}`
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', budget: budgetKey === 'month' ? 'Monthly budgets' : `Budgets for ${curTrip?.name || 'this trip'}`
   }
 
-  const tabs = (wide ? [['day', 'Day'], ['money', 'Money'], ['journal', 'Journal']] : [['day', 'Day'], ['cal', 'Calendar'], ['money', 'Money'], ['journal', 'Journal']]) as [View, string][]
+  const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['journal', 'Journal']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['journal', 'Journal']]) as [View, string][]
   const view = ui.view === 'cal' && wide ? 'day' : ui.view
-  const main = view === 'day' ? dayView : view === 'cal' ? calView : view === 'money' ? moneyView : journalView
+  const main = view === 'day' ? dayView : view === 'cal' ? calView : view === 'ideas' ? ideasView : view === 'money' ? moneyView : journalView
 
   return (
     <div className="app">
