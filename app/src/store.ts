@@ -3,7 +3,7 @@
    The first version of the app saved under OLD_KEY: load() moves that plan over. */
 
 import { extras } from './tasks'
-import { cleanPurse, COUPONS } from './prizes'
+import { cleanPurse } from './prizes'
 
 export type Item = { id: string; text: string; label: string | null; date: string | null; slot: string | null; line: string; time: string; note: string; local: string
   steps?: Step[]; pri?: 1 | 2 | 3; tags?: string[]; alerts?: Alert[]; rep?: Repeat
@@ -13,9 +13,9 @@ export type Step = { id: string; text: string }
 /* Ring `days` before the plan's day, at a time like "09:00". */
 export type Alert = { days: number; at: string }
 export type Repeat = { every: number; unit: 'day' | 'week' | 'month'; days?: number[]; from: 'date' | 'done'; until?: string; skip?: string[]; at?: Record<string, string> }  // days: 0 is Sunday; at: another part of the day on one date
-/* Points earned by keeping to the day budgets, and what they were spent on. `since`: days before this don't count. */
-export type Prize = { id: string; kind: 'coupon' | 'wear'; what: string; who: 'a' | 'b'; date: string; cost: number; used?: string }
-export type Purse = { since: string; got: Record<string, number>; prizes: Prize[]; coupons: string[]; wear: { a: string; b: string } }
+/* Points earned by keeping to the day budgets, and the outfits they were spent on. `since`: days before this don't count. */
+export type Prize = { id: string; what: string; date: string; cost: number }
+export type Purse = { since: string; got: Record<string, number>; prizes: Prize[]; wear: { a: string[]; b: string[] } }
 export type Label = { id: string; name: string; color: string; tag: string }
 /* A category's colour is one of 8 chart colours (slot 0-7, see --s0..--s7 in index.css), checked for colour-blind readers. */
 export type Cat = { id: string; name: string; slot: number }
@@ -71,7 +71,7 @@ export function blank(): Data {
     v: 2, items: [], labels: DEFAULT_LABELS.map(l => ({ ...l })), dayLabels: {}, done: {}, bookings: [],
     cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' }, buds: { a: 'cat', b: 'bunny' },
     rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', mop: 8.03, mopStr: '8.03', period: 'trip', journal: [], trips: [], budgets: {}, gone: [], locks: true,
-    purse: { since: iso(new Date()), got: {}, prizes: [], coupons: [...COUPONS], wear: { a: '', b: '' } }
+    purse: { since: iso(new Date()), got: {}, prizes: [], wear: { a: [], b: [] } }
   }
 }
 

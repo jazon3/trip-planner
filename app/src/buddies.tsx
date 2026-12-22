@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
-import { WearG, WEARS } from './prizes'
+import { WearG, wearOf } from './prizes'
 
 /* Travel buddies: two little animals who live in the drawings and react to the day. Drawn on a 60 x 66 stage, feet at the bottom. */
 export type BuddyKind = 'cat' | 'shiba' | 'bunny' | 'bear' | 'panda' | 'penguin' | 'frog' | 'capy'
 export type Mood = 'idle' | 'sleep' | 'dance' | 'worried'
-type Look = { name: string; c: string; l: string; d: string; ears?: ReactNode; marks?: ReactNode; over?: ReactNode; eye?: string; ex?: number; ey?: number; mouth?: ReactNode }
+type Look = { name: string; c: string; l: string; d: string; ears?: ReactNode; marks?: ReactNode; over?: ReactNode; eye?: string; ex?: number; ey?: number; mouth?: ReactNode; lift?: number }
 const INK = '#2f3550'
 const nose = <><path d="M28 28.500h4l-2 2.200z" fill={INK} /><path d="M30 30.500q-1.5 2.5-3.8 1.600M30 30.500q1.5 2.5 3.8 1.6" stroke={INK} strokeWidth="1.3" fill="none" strokeLinecap="round" /></>
 export const BUDDIES: Record<BuddyKind, Look> = {
@@ -14,7 +14,7 @@ export const BUDDIES: Record<BuddyKind, Look> = {
   bear: { name: 'Bear', c: '#b5835f', l: '#ecd2b4', d: '#8c5f40', ears: <><circle cx="15.5" cy="12" r="6" /><circle cx="44.5" cy="12" r="6" /></>, marks: <><circle cx="15.5" cy="12" r="3" fill="#ecd2b4" stroke="none" /><circle cx="44.5" cy="12" r="3" fill="#ecd2b4" stroke="none" /><ellipse cx="30" cy="31" rx="8.5" ry="6" fill="#ecd2b4" stroke="none" /></> },
   panda: { name: 'Panda', c: '#fbfaf6', l: '#ffffff', d: '#454b66', ears: <g fill="#454b66"><circle cx="15" cy="12" r="6" /><circle cx="45" cy="12" r="6" /></g>, marks: <><ellipse cx="22" cy="25.5" rx="5" ry="6" transform="rotate(24 22 25.5)" fill="#454b66" stroke="none" /><ellipse cx="38" cy="25.5" rx="5" ry="6" transform="rotate(-24 38 25.5)" fill="#454b66" stroke="none" /></>, eye: '#ffffff' },
   penguin: { name: 'Penguin', c: '#4d6791', l: '#ffffff', d: '#364c70', marks: <path d="M30 20q-4-6-10-4-6 3-5 11 2 12 15 12t15-12q1-8-5-11-6-2-10 4z" fill="#fff" stroke="none" />, mouth: <path d="M25.5 28.500q4.5-3 9 0-4.5 5-9 0z" fill="#f0a04b" /> },
-  frog: { name: 'Frog', c: '#8dbd7c', l: '#e8f3cf', d: '#5f9250', ears: <><circle cx="19" cy="12" r="7.5" /><circle cx="41" cy="12" r="7.5" /></>, marks: <><circle cx="19" cy="12.5" r="4.6" fill="#fff" stroke="none" /><circle cx="41" cy="12.5" r="4.6" fill="#fff" stroke="none" /></>, ex: 11, ey: 12.5, mouth: <path d="M20 28q10 7 20 0" stroke={INK} strokeWidth="1.5" fill="none" strokeLinecap="round" /> },
+  frog: { name: 'Frog', c: '#8dbd7c', l: '#e8f3cf', d: '#5f9250', ears: <><circle cx="19" cy="12" r="7.5" /><circle cx="41" cy="12" r="7.5" /></>, marks: <><circle cx="19" cy="12.5" r="4.6" fill="#fff" stroke="none" /><circle cx="41" cy="12.5" r="4.6" fill="#fff" stroke="none" /></>, ex: 11, ey: 12.5, lift: 8, mouth: <path d="M20 28q10 7 20 0" stroke={INK} strokeWidth="1.5" fill="none" strokeLinecap="round" /> },
   capy: { name: 'Capybara', c: '#b98f68', l: '#d9b78f', d: '#8d6544', ears: <><circle cx="15" cy="12.5" r="3.8" /><circle cx="45" cy="12.5" r="3.8" /></>, marks: <rect x="19" y="24" width="22" height="14" rx="7" fill="#d0a67c" stroke="none" />, over: <><circle cx="30" cy="4.5" r="5.2" fill="#f2a541" /><path d="M30-.5q3-3.5 6-1.5-2 3-6 1.500z" fill="#6fa35f" /></>, mouth: <><ellipse cx="30" cy="27.5" rx="3.6" ry="2" fill={INK} /><path d="M30 29.500v2.500q-2 1.8-4 .8M30 32q2 1.8 4 .8" stroke={INK} strokeWidth="1.3" fill="none" strokeLinecap="round" /></> },
 }
 const Eye = ({ x, y, mood, c }: { x: number; y: number; mood: Mood; c: string }) => mood === 'dance' ? <path d={`M${x - 3} ${y + 1.2}q3-4.5 6 0`} stroke={c} strokeWidth="1.8" fill="none" strokeLinecap="round" />
@@ -23,10 +23,11 @@ const Eye = ({ x, y, mood, c }: { x: number; y: number; mood: Mood; c: string })
       : <ellipse className="blink" cx={x} cy={y} rx="2" ry="2.4" fill={c} />
 
 /* One buddy as a <g>, so it can sit inside a scene. `scarf` tells the two of you apart when you pick the same animal. */
-export function BuddyG({ kind, mood = 'idle', scarf, headOnly, wear }: { kind: BuddyKind; mood?: Mood; scarf: string; headOnly?: boolean; wear?: string }) {
-  const b = BUDDIES[kind], ex = b.ex ?? 7.5, ey = b.ey ?? 24.5
+export function BuddyG({ kind, mood = 'idle', scarf, headOnly, wear }: { kind: BuddyKind; mood?: Mood; scarf: string; headOnly?: boolean; wear?: string[] }) {
+  const b = BUDDIES[kind], ex = b.ex ?? 7.5, ey = b.ey ?? 24.5, on = (s: string) => wear?.find(k => wearOf(k)?.slot === s), top = on('top'), face = on('face'), neck = on('neck'), hand = on('hand'), at = { ex, ey }
   return (
-    <g className={'bud ' + mood}>
+    <g className={'bud ' + mood + (hand && !headOnly ? ' holding' : '')}>
+      {!headOnly && neck && <WearG k={neck} {...at} back />}
       {!headOnly && <g stroke={b.d} strokeWidth="1.3">
         <ellipse cx="22.5" cy="63" rx="5" ry="3" fill={kind === 'penguin' ? '#f0a04b' : b.c} /><ellipse cx="37.5" cy="63" rx="5" ry="3" fill={kind === 'penguin' ? '#f0a04b' : b.c} />
         <path d="M16 63Q12 38 30 38t14 25z" fill={kind === 'panda' ? '#454b66' : b.c} /><ellipse cx="30" cy="54" rx="8.5" ry="8.5" fill={b.l} stroke="none" />
@@ -37,20 +38,21 @@ export function BuddyG({ kind, mood = 'idle', scarf, headOnly, wear }: { kind: B
         <ellipse cx="17" cy="31.5" rx="3" ry="1.9" fill="#ee8f97" opacity=".6" /><ellipse cx="43" cy="31.5" rx="3" ry="1.9" fill="#ee8f97" opacity=".6" />
         {[30 - ex, 30 + ex].map(x => <Eye key={x} x={x} y={ey} mood={mood} c={b.eye || INK} />)}
         {mood === 'worried' ? <><ellipse cx="30" cy="33.5" rx="2.8" ry="3.4" fill={INK} /><path className="sweat" d="M52 9q4 5.5 0 7.500t-3-3q.5-2.5 3-4.500z" fill="#8cc4ee" stroke="#4f8fc0" strokeWidth=".8" /></> : b.mouth || nose}
-        {!(kind === 'capy' && wear && WEARS[wear]?.on === 'top') && b.over}
-        {wear && <WearG k={wear} ex={ex} ey={ey} />}
+        {!(kind === 'capy' && top) && b.over}
+        {face && <WearG k={face} {...at} />}{top && <g transform={b.lift ? `translate(0 ${-b.lift})` : undefined}><WearG k={top} {...at} /></g>}
       </g>
-      {!headOnly && <path d="M17 41q13 6.5 26 0l.8 4q-13.8 6.5-27.6 0zM36 45.500l5.5-1 1.5 10-5.5 1z" fill={scarf} />}
+      {!headOnly && neck && <WearG k={neck} {...at} />}{!headOnly && hand && <WearG k={hand} {...at} />}
+      {!headOnly && !neck && <path d="M17 41q13 6.5 26 0l.8 4q-13.8 6.5-27.6 0zM36 45.500l5.5-1 1.5 10-5.5 1z" fill={scarf} />}
       {mood === 'sleep' && <g className="zzz" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M49 6h5l-5 6h5" /><path d="M56-4h4l-4 5h4" /></g>}
     </g>
   )
 }
 export const SCARF = { a: '#4a86c5', b: '#c9709a' }
-export const Buddy = ({ kind, mood, who, size = 64, head, wear }: { kind: BuddyKind; mood?: Mood; who: 'a' | 'b'; size?: number; head?: boolean; wear?: string }) =>
+export const Buddy = ({ kind, mood, who, size = 64, head, wear }: { kind: BuddyKind; mood?: Mood; who: 'a' | 'b'; size?: number; head?: boolean; wear?: string[] }) =>
   <svg className="buddy" viewBox={head ? '4 -8 52 52' : '0 -10 64 77'} width={size} height={head ? size : size * 77 / 64} aria-hidden="true"><BuddyG kind={kind} mood={mood} scarf={SCARF[who]} headOnly={head} wear={wear} /></svg>
 
 /* Where the pair sit in each scene (see art.tsx for the 400 x 130 stage). */
-export type Pair = { a: BuddyKind; b: BuddyKind; ma: Mood; mb: Mood; wa?: string; wb?: string }
+export type Pair = { a: BuddyKind; b: BuddyKind; ma: Mood; mb: Mood; wa?: string[]; wb?: string[] }
 const Two = ({ p, x, y, s = .62, gap = 36, head }: { p: Pair; x: number; y: number; s?: number; gap?: number; head?: boolean }) => <>{(['a', 'b'] as const).map((w, i) => <g key={w} transform={`translate(${x + (i ? gap / 2 : -gap / 2) - 30 * s} ${y - (head ? 42 : 66) * s}) scale(${s})`}><BuddyG kind={p[w]} mood={w === 'a' ? p.ma : p.mb} scarf={SCARF[w]} headOnly={head} wear={w === 'a' ? p.wa : p.wb} /></g>)}</>
 const Afloat = ({ x, children }: { x: number; children: ReactNode }) => <g className="drift"><g className="bob"><g transform={`translate(${x} -31) scale(1.25)`}>{children}</g></g></g>
 const H = 'var(--boat)', C = 'var(--sail)'
