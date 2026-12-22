@@ -12,7 +12,9 @@ export const CURS: Cur[] = ['CNY', 'HKD', 'MOP', 'USD']
 export type Budget = { a: number | null; b: number | null; cur?: 'USD' }
 export type Exp = { id: string; date: string; title: string; cat: string | null; amount: number; cur: Cur; paid: 'a' | 'b'; split: 'equal' | 'payer' | 'other'; settle?: boolean
   /* Once settled up, an expense keeps the rate it was settled at (fx, per US dollar), so a later rate change can't reopen the debt. */
-  fx?: number; lockedBy?: string }
+  fx?: number; lockedBy?: string
+  /* A big one-off, like a hotel: counts toward the month and trip, but not day and week budgets. */
+  oneOff?: true }
 export type Entry = { id: string; date: string; who: 'a' | 'b'; text: string; photos: string[] }
 export type Booking = { id: string; date: string; kind: string; title: string; time: string; code: string; photos: string[] }
 export type Trip = { id: string; name: string; start: string; end: string }
@@ -106,7 +108,7 @@ export function clean(o: any): Data | null {
   if (!d.cats.length && !Array.isArray(o.cats)) d.cats = DEFAULT_CATS.map(c => ({ ...c }))
   d.expenses = arr(o.expenses).filter(e => e && isDate(e.date) && typeof e.amount === 'number' && isFinite(e.amount) && e.amount > 0).map(e => ({
     id: id(e.id), date: e.date, title: str(e.title, 120), cat: typeof e.cat === 'string' ? e.cat : null, amount: Math.round(e.amount * 100) / 100,
-    cur: CURS.includes(e.cur) ? e.cur : 'CNY', paid: e.paid === 'b' ? 'b' : 'a', split: ['equal', 'payer', 'other'].includes(e.split) ? e.split : 'equal', ...(e.settle ? { settle: true } : {}),
+    cur: CURS.includes(e.cur) ? e.cur : 'CNY', paid: e.paid === 'b' ? 'b' : 'a', split: ['equal', 'payer', 'other'].includes(e.split) ? e.split : 'equal', ...(e.settle ? { settle: true } : {}), ...(e.oneOff === true && !e.settle ? { oneOff: true as const } : {}),
     ...(typeof e.fx === 'number' && isFinite(e.fx) && e.fx > 0 && typeof e.lockedBy === 'string' ? { fx: e.fx, lockedBy: e.lockedBy } : {}) }))
   d.names = { a: str(o.names?.a, 30) || 'You', b: str(o.names?.b, 30) || 'Girlfriend' }
   const num = (v: unknown, f: number) => typeof v === 'number' && v > 0 && isFinite(v) ? v : f
