@@ -497,3 +497,30 @@ input[type=date] { min-width: 0; width: 100%; }
 .shelf .link { margin-top: 8px; }
 .keep-big { display: grid; place-items: center; padding: 14px; border-radius: 18px; background: var(--wall); }
 .center-t { text-align: center; }
+
+/* Play: the capsule machine */
+.play { padding-top: 14px; display: grid; gap: 14px; align-items: start; }
+.play .shelf { margin: 0; }
+.play-m { display: grid; gap: 10px; }
+.machine-b { padding: 0; border: 0; background: none; }
+.machine { display: block; width: 100%; max-width: 340px; height: auto; margin: 0 auto; overflow: visible; }
+.cap, .knob, .drop { transform-box: fill-box; transform-origin: center; }
+@media (min-width: 1000px) { .play { grid-template-columns: 340px minmax(0, 1fr); gap: 28px; } .play .old-journal { grid-column: 1 / -1; } }
+.cap-open { position: relative; height: 170px; border-radius: 18px; background: var(--wall); display: grid; place-items: center; overflow: hidden; }
+.cap-open span { position: relative; z-index: 1; }
+.cap-open i { position: absolute; left: 50%; width: 132px; height: 66px; margin-left: -66px; border: 2px solid rgba(40, 50, 80, .28); }
+.cap-open .lid { top: 4px; border-radius: 66px 66px 6px 6px; background: var(--c); transform: translateX(-74px) rotate(-38deg); }
+.cap-open .cup { bottom: 6px; border-radius: 6px 6px 66px 66px; background: #fffaf0; }
+.cap-open span { margin-bottom: 26px; }
+.cap-t { font: 700 26px/1.12 "Barlow Condensed", sans-serif; overflow-wrap: anywhere; }
+.cap-note { -webkit-line-clamp: 3; }
+@media (prefers-reduced-motion: no-preference) {
+  .turning .knob { animation: knob 1s cubic-bezier(.5, 0, .3, 1); }
+  .turning .cap { animation: jiggle .17s ease-in-out 8 alternate; }
+  .turning .drop { animation: drop 1.75s linear both; }
+  .cap-open .lid { animation: lid .55s .12s cubic-bezier(.3, 1.3, .5, 1) backwards; } .cap-open span { animation: keep-pop .55s .22s cubic-bezier(.2, 1.7, .4, 1) backwards; }
+  @keyframes knob { to { transform: rotate(360deg); } }
+  @keyframes jiggle { from { transform: translate(-1.5px, 0); } to { transform: translate(1.5px, -3px); } }
+  @keyframes drop { 0%, 54% { transform: translateY(-34px); opacity: 0; } 56% { transform: translateY(-30px); opacity: 1; } 68% { transform: none; } 75% { transform: translateY(-9px); } 83% { transform: none; } 88% { transform: translateY(-3px); } 92%, 100% { transform: none; } }
+  @keyframes lid { from { transform: translate(0, 32px); } }
+}

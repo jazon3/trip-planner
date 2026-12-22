@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type React from 'react'
 import { Scene, Postmark, SlotArt, KindArt, sceneFor, skyAt } from './art'
 import { Buddy, BUDDIES, type BuddyKind, type Mood } from './buddies'
-import { Keep, keepFor, keepName } from './souvenirs'
+import { Machine } from './capsule'
+import { Keep, keepFor, keepName, tintOf } from './souvenirs'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
 import { type Data, type Item, type Exp, type Entry, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
 
@@ -21,12 +22,12 @@ const SLOTS: [string, string][] = [['am', 'Morning'], ['pm', 'Afternoon'], ['eve
 const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])[1]
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
-type View = 'day' | 'cal' | 'ideas' | 'money' | 'journal'
-type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string }
+type View = 'day' | 'cal' | 'ideas' | 'money' | 'play' | 'journal'
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string; cap?: boolean } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'cap'; id: string }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* Panels opened from another panel go back to it; the rest close. */
-const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'edit' || s?.t === 'place' ? { t: 'detail', id: s.id }
+const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'place' && s.cap ? { t: 'cap', id: s.id } : s?.t === 'edit' || s?.t === 'place' ? { t: 'detail', id: s.id }
   : s?.t === 'photo' ? { t: 'ticket', id: s.of } : s?.t === 'merge' ? { t: 'more' } : null
 const depthOf = (s: Sheet) => !s ? 0 : parentOf(s) ? 2 : 1
 
@@ -89,6 +90,7 @@ const ICONS: Record<string, string> = {
   cal: 'M4 6.5h16v13H4zM4 10.5h16M8 14h2M11 14h2M14 14h2M8 17h2M11 17h2',
   money: 'M3.5 7h17v11h-17zM3.5 10.5h17M7 14.5h4',
   ideas: 'M9.5 17.5h5M10.3 20.5h3.4M12 3.2a5.8 5.8 0 0 0-3.5 10.4c.7.6 1 1.2 1 2h5c0-.8.3-1.4 1-2A5.8 5.8 0 0 0 12 3.2z',
+  play: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM4.3 15.4L19.7 8.6M7.6 8.6a5.6 5.6 0 0 1 3-2',
   journal: 'M6 3.5h11a1.5 1.5 0 0 1 1.5 1.5v15l-3.5-2-3.5 2-3.5-2-3.5 2V5A1.5 1.5 0 0 1 6 3.5zM8.5 8h7M8.5 11.5h7'
 }
 const Warn = ({ size = 16 }: { size?: number }) => <svg className="warn-i" width={size} height={size} viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6 15 14.2H1z" fill="currentColor" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /><path d="M8 6.2v3.4M8 11.9v.1" stroke="var(--bad-bg)" strokeWidth="1.7" strokeLinecap="round" /></svg>
@@ -180,6 +182,8 @@ export default function App() {
   }, [])
   const [cheer, setCheer] = useState(false), ct = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), [allKeeps, setAllKeeps] = useState(false)
   const hop = () => { clearTimeout(ct.current); setCheer(true); ct.current = setTimeout(() => setCheer(false), 2400) }
+  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => { clearTimeout(ft.current); setFalling(null) }, [ui.view])
   const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
 
@@ -338,7 +342,6 @@ export default function App() {
   const splitText = (e: Exp) => e.settle ? `${who(e.paid)} paid ${obj(who(e.paid === 'a' ? 'b' : 'a'))} back` : `${who(e.paid)} paid, ` + (e.split === 'equal' ? 'split 50/50' : e.split === 'payer' ? `just for ${obj(who(e.paid))}` : `for ${obj(who(e.paid === 'a' ? 'b' : 'a'))}`)
   const daySpent = s.expenses.filter(e => !e.settle && e.date === sel).reduce((n, e) => n + toU(e), 0)
   const amt = parseFloat(d.amount.replace(/,/g, '')) || 0, amtU = amt / per(d.cur)
-  const dayJ = s.journal.filter(j => j.date === sel)
   const jd: Draft = drafts[sel] || { who: d.jWho, text: '', photos: [] }, hasDraft = !!(jd.text.trim() || jd.photos.length)
   const setJd = (date: string, f: (x: Draft) => Draft) => setDrafts(o => ({ ...o, [date]: f(o[date] || { who: d.jWho, text: '', photos: [] }) }))
   const dropDraft = (date: string) => setDrafts(o => { const { [date]: _gone, ...rest } = o; return rest })
@@ -457,6 +460,7 @@ export default function App() {
     if (!wide && ui.view === 'cal') return [String(cy), MONL[cm - 1]]
     if (!wide && ui.view === 'money') return [`${nA} and ${nB}`, 'Money']
     if (!wide && ui.view === 'ideas') return [`${bank.length} not on a day yet`, 'Ideas']
+    if (!wide && ui.view === 'play') return [`${bank.length} idea${bank.length === 1 ? '' : 's'} without a day`, 'Play']
     if (!wide && ui.view === 'journal') return [`${s.journal.length} entr${s.journal.length === 1 ? 'y' : 'ies'}`, 'Journal']
     return [`${(selTrip && !wide ? MON : MONL)[selD.getMonth()]} ${selD.getFullYear()}${selTrip ? `, ${selTrip.name} day ${Math.round((+selD - +pd(selTrip.start)) / 864e5) + 1}` : ''}`, `${WD[selD.getDay()]} ${selD.getDate()}${compact ? ' ' + MON[selD.getMonth()] : ''}`]
   }
@@ -556,7 +560,7 @@ export default function App() {
       <div className="foot-cells">
 {(() => { const x = standing(s.expenses, me, sel)[0], dayAside = s.expenses.reduce((n, e) => e.oneOff && e.date === sel ? n + share(e)[me] : n, 0); return (
         <button className={'cell' + (x.over ? ' bad' : '')} onClick={openExpense}><span className="mute small">{x.budget ? (isYou(who(me)) ? 'You spent this day' : `${who(me)} spent this day`) : 'Spent this day'}</span><span className="pen big">{fd(x.budget ? x.spent : daySpent)}</span>{!!x.budget && dayAside > .004 && <span className="mute small">plus {fd(dayAside)} one-off</span>}<span className="mute small cell-b">{x.over ? <><Warn size={14} />{fd(-x.left)} over</> : x.budget ? `${fd(x.left)} left of ${fd(x.budget)}` : daySpent ? 'In US dollars' : 'Nothing yet'}</span><span className="act-t">Add expense</span></button>) })()}
-        <button className="cell" onClick={() => setSheet({ t: 'journal' })}><span className="mute small">Journal</span><span className="pen big">{dayJ.length ? `${dayJ.length} entr${dayJ.length === 1 ? 'y' : 'ies'}` : 'Not yet'}</span><span className="mute small">{hasDraft ? 'You have an unfinished entry' : dayJ.length ? 'Tap to add another' : 'Photos and a line or two'}</span><span className="act-t">Write about this day</span></button>
+        <button className="cell" onClick={() => setUi(u => ({ ...u, view: 'play' }))}><span className="mute small">Capsule machine</span><span className="pen big">{bank.length ? `${bank.length} idea${bank.length === 1 ? '' : 's'}` : 'Empty'}</span><span className="mute small">{!bank.length ? 'Add ideas to fill it' : onDay.length ? 'Waiting for a day' : 'Nothing planned? Let it pick'}</span><span className="act-t">{bank.length ? 'Go turn the handle' : 'Take a look'}</span></button>
       </div>
       <button className="add-line wide" onClick={() => { dd({ bTitle: '', bTime: '', bCode: '' }); setSheet({ t: 'booking' }) }}>Add a booking: train, flight or hotel</button>
       {!wide && <p className="mute small center">Swipe sideways to change day</p>}
@@ -576,7 +580,7 @@ export default function App() {
             {s.journal.some(j => j.date === x) && <span className="cd-j" aria-hidden="true">✎</span>}
           </button>) })}
       </div>
-      <p className="mute small">Shaded days are trips. Dots are the colours of what's planned there. ✎ marks a journal entry.</p>
+      <p className="mute small">Shaded days are trips. Dots are the colours of what's planned there.{s.journal.length > 0 && ' ✎ marks a journal entry.'}</p>
       {[...s.trips].sort((a, b) => a.start.localeCompare(b.start)).map(t => { const st = tripStats(t); return (
         <div key={t.id} className="trip-card">
           <p className="mute small">Trip</p>
@@ -675,11 +679,6 @@ export default function App() {
   const journalView = (
     <section className="journal" aria-label="Journal">
       <button className="btn primary full" onClick={() => setSheet({ t: 'journal' })}>{hasDraft ? 'Finish writing about' : 'Write about'} {short(sel)}</button>
-      <section className="shelf" aria-label="Souvenirs">
-        <h2 className="plain">Souvenirs<span className="mute small">{keeps.length ? `${keeps.length} so far` : 'None yet'}</span></h2>
-        <div className="boards">{(allKeeps ? keeps : keeps.slice(0, wide ? 36 : 15)).map(i => <button key={i.id} aria-label={`${keepName(keepFor(i))}, from ${i.text}`} onClick={() => setSheet({ t: 'keep', id: i.id })}><Keep k={keepFor(i)} id={i.id} size={48} /></button>)}{!keeps.length && <p>Finish a plan and its souvenir lands here.</p>}</div>
-        {keeps.length > (wide ? 36 : 15) && <button className="link" onClick={() => setAllKeeps(!allKeeps)}>{allKeeps ? 'Show fewer' : `See all ${keeps.length}`}</button>}
-      </section>
       {!s.journal.length && <div className="empty"><p className="pen big">Your days, in your own words</p><p>At the end of a day, add a few photos and a line or two. You can each write your own entry. Everything stays on this phone, even offline, so save a backup from More now and then.</p></div>}
       {[...new Set(s.journal.map(j => j.date))].sort().reverse().map(x => (
         <div key={x}>
@@ -738,6 +737,41 @@ export default function App() {
         {!shown.length && !onDays.length && <p className="mute">{words.length ? `Nothing matches “${iq.trim()}”.` : 'Nothing here.'}</p>}
         {!!onDays.length && <><h3 className="date-h">Already on a day, {onDays.length}</h3><div className="idea-list">{onDays.map(ideaCard)}</div></>}
       </> : <div className="empty"><p className="pen big">No ideas waiting</p><p>Type one above and decide the day later. {s.items.length ? 'Everything you have is already on a day. To park a plan here, open it and choose Back to ideas.' : 'If your plan is on another device, save a backup there and restore it here from More.'}</p></div>}
+    </section>
+  )
+
+  /* ---------- Play: the capsule machine and the souvenir shelf ---------- */
+  // A day's city, or the last one before it in the same trip, so an idea can be offered a free day near where it is.
+  const cityOn = (x: string) => { const tr = tripOf(x); for (let d = x; tr ? d >= tr.start : d === x; d = addD(d, -1)) if (s.dayLabels[d]) return s.dayLabels[d]; return null }
+  const playTrip = [selTrip, curTrip, soon].find(x => x && x.end >= today) || null
+  const freeDays = playTrip ? Array.from({ length: tripStats(playTrip).days }, (_, k) => addD(playTrip.start, k)).filter(x => x >= today && !s.items.some(i => i.date === x)) : []
+  const freeFor = (i: Item) => { const fits = freeDays.filter(x => !i.label || cityOn(x) === i.label); return fits.includes(sel) ? sel : fits[0] || null }
+  const capNow = capL !== 'all' && labelled(capL).length ? capL : 'all', pool = capNow === 'all' ? bank : labelled(capNow)
+  const colorOf = (i: Item) => tintOf(i.id) // a mix, so a machine full of one city is still cheerful
+  const turn = () => {
+    if (falling || !pool.length) return
+    const from = pool.length > 1 ? pool.filter(i => i.id !== lastCap) : pool, it = from[Math.floor(Math.random() * from.length)]
+    setFalling(it); try { navigator.vibrate?.([25, 90, 25, 90, 40]) } catch { /* some browsers refuse; it's only a buzz */ }
+    ft.current = setTimeout(() => { setFalling(null); setLastCap(it.id); hop(); setSheet({ t: 'cap', id: it.id }) }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 1800)
+  }
+  const turnRef = useRef(turn); turnRef.current = turn
+  const oldPages = s.journal.length + Object.values(drafts).filter(x => x.text.trim() || x.photos.length).length
+  const playView = (
+    <section className="play" aria-label="Play">
+      <div className="play-m">
+        {wide && <h2 className="plain">Capsule machine</h2>}
+        {filters.filter(([k, , n]) => k !== 'all' && n).length > 1 && <div className="chips" role="group" aria-label="Which ideas are in the machine">{filters.filter(([k, , n]) => k === 'all' || n).map(([k, name, n]) => { const c = k === 'all' ? 'var(--pri)' : L(k)?.color || 'var(--mute)'; return <button key={k || 'none'} aria-pressed={capNow === k} disabled={!!falling} onClick={() => setCapL(k)} style={{ borderColor: c, ...(capNow === k ? { background: `color-mix(in srgb, ${c} 24%, var(--card))` } : {}) }}>{name} {n}</button> })}</div>}
+        <button className="machine-b" tabIndex={-1} aria-hidden="true" onClick={turn}><Machine colors={pool.map(colorOf)} out={falling ? colorOf(falling) : null} pair={{ a: kindOf('a'), b: kindOf('b'), ma: cheer ? 'dance' : 'idle', mb: cheer ? 'dance' : 'idle' }} /></button>
+        {pool.length ? <button className="btn primary full" onClick={turn} disabled={!!falling}>{falling ? 'Here it comes' : 'Turn the handle'}</button>
+          : <><p className="center-t">The machine is empty. Ideas without a day fill it up.</p><button className="btn primary full" onClick={() => setUi(u => ({ ...u, view: 'ideas' }))}>Add some ideas</button></>}
+        {!!pool.length && <p className="mute small center-t">{freeDays.length ? `${freeDays.length} day${freeDays.length === 1 ? '' : 's'} of ${playTrip!.name} still ${freeDays.length === 1 ? 'has' : 'have'} nothing planned.` : 'It picks one of your ideas. You choose the day.'}</p>}
+      </div>
+      <section className="shelf" aria-label="Souvenirs">
+        <h2 className="plain">Souvenirs<span className="mute small">{keeps.length ? `${keeps.length} so far` : 'None yet'}</span></h2>
+        <div className="boards">{(allKeeps ? keeps : keeps.slice(0, wide ? 36 : 15)).map(i => <button key={i.id} aria-label={`${keepName(keepFor(i))}, from ${i.text}`} onClick={() => setSheet({ t: 'keep', id: i.id })}><Keep k={keepFor(i)} id={i.id} size={48} /></button>)}{!keeps.length && <p>Finish a plan and its souvenir lands here.</p>}</div>
+        {keeps.length > (wide ? 36 : 15) && <button className="link" onClick={() => setAllKeeps(!allKeeps)}>{allKeeps ? 'Show fewer' : `See all ${keeps.length}`}</button>}
+      </section>
+      {oldPages > 0 && <button className="add-line old-journal" onClick={() => setUi(u => ({ ...u, view: 'journal' }))}>Your old journal, {oldPages} page{oldPages === 1 ? '' : 's'}</button>}
     </section>
   )
 
@@ -863,6 +897,16 @@ export default function App() {
         <div>{(Object.keys(BUDDIES) as BuddyKind[]).map(k => <button key={k} aria-pressed={kindOf(w) === k} onClick={() => { up({ buds: { ...s.buds, [w]: k } }); hop() }}><Buddy kind={k} who={w} size={44} head /><span>{BUDDIES[k].name}</span></button>)}</div></div>)}
       <button className="btn primary full" onClick={() => setSheet(null)}>Done</button>
     </>
+    if (sheet.t === 'cap') { const i = s.items.find(x => x.id === sheet.id); if (!i || i.date) return null
+      const x = freeFor(i), l = L(i.label)
+      return <>
+        <div className="cap-open" style={{ ['--c' as any]: colorOf(i) }}><i className="lid" /><span><Keep k={keepFor(i)} id={i.id} size={92} /></span><i className="cup" /></div>
+        <p className="center-t cap-t">{i.text}</p>
+        {(l || via(i)) && <p className="center-t mute small">{[l?.name, via(i)].filter(Boolean).join('. ')}</p>}
+        {i.note && <p className="small idea-note cap-note">{i.note}</p>}
+        {x ? <><button className="btn primary full" onClick={() => putOn(i, x, 'pm')}>Put on {short(x)}</button><p className="mute small center-t">You have nothing planned that day.</p></> : null}
+        <div className="two"><button className={'btn' + (x ? '' : ' primary')} onClick={() => setSheet({ t: 'place', id: i.id, date: likelyDay(i), slot: 'pm', cap: true })}>{x ? 'Another day' : 'Choose a day'}</button><button className="btn" onClick={() => { setSheet(null); setTimeout(() => turnRef.current(), 450) }}>Turn again</button></div>
+      </> }
     if (sheet.t === 'keep') { const i = s.items.find(x => x.id === sheet.id); if (!i || !i.date) return null
       return <><div className="keep-big"><Keep k={keepFor(i)} id={i.id} size={150} /></div><p className="center-t">From <b>{i.text}</b>, {long(i.date)}</p>
         <button className="btn primary full" onClick={() => { setSheet(null); goDay(i.date!) }}>Go to that day</button></> }
@@ -930,7 +974,7 @@ export default function App() {
       </div>
       <div className="more-group">
         <h3 className="date-h">Keep your data safe</h3>
-        <p className="small">Everything is saved on this phone only. A backup file holds your plans, money, journal and photos, and moves them to another phone.</p>
+        <p className="small">Everything is saved on this phone only. A backup file holds your plans, money and photos, and moves them to another phone.</p>
         <div className="two"><button className="btn primary" onClick={backup}>Save backup</button><button className="btn" onClick={() => fileIn.current?.click()}>Restore backup</button></div>
         <input ref={mergeIn} type="file" className="vh" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) openMerge(f) }} />
         <input ref={fileIn} type="file" className="vh" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) restore(f) }} />
@@ -1002,7 +1046,7 @@ export default function App() {
     if (sheet.t === 'merge' && mg) { const m = merge(s, mg.data, mg.flip), first = m.expenses.find(e => !e.settle) || m.expenses[0], pics = m.journal.reduce((n, j) => n + j.photos.length, 0), th = mg.data, at = new Date(mg.saved)
       const same = th.rate === s.rate && th.hkd === s.hkd && th.mop === s.mop
       return <>
-        <p className="mute small">{isNaN(+at) ? 'From another phone.' : `Made ${short(iso(at))} at ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`} This only adds spending and journal entries. Your plans, bookings and budgets stay as they are.</p>
+        <p className="mute small">{isNaN(+at) ? 'From another phone.' : `Made ${short(iso(at))} at ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`} This only adds spending{s.journal.length + m.journal.length > 0 && ' and journal entries'}. Your plans, bookings and budgets stay as they are.</p>
         {!m.count ? <><p className="pen">You already have everything in this file.</p><button className="btn full" onClick={() => setSheet({ t: 'more' })}>Back</button></> : <>
           {!mg.sure && <><span className="small">Whose phone is this file from?</span>
             {choose(mg.flip ? 'b' : 'a', [['b', isYou(nB) ? 'The other person' : nB], ['a', isYou(nA) ? 'Mine' : nA]], v => setMg({ ...mg, flip: v === 'b' }), 'Whose phone is this file from')}
@@ -1026,12 +1070,12 @@ export default function App() {
   }
   const titles: Record<string, string> = {
     add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
-    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', buds: 'Your buddies', keep: (() => { const i = s.items.find(x => sheet?.t === 'keep' && x.id === sheet.id); return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', cap: 'You got a capsule', buds: 'Your buddies', keep: (() => { const i = s.items.find(x => sheet?.t === 'keep' && x.id === sheet.id); return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
   }
 
-  const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['journal', 'Journal']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['journal', 'Journal']]) as [View, string][]
+  const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']]) as [View, string][]
   const view = ui.view === 'cal' && wide ? 'day' : ui.view
-  const main = view === 'day' ? dayView : view === 'cal' ? calView : view === 'ideas' ? ideasView : view === 'money' ? moneyView : journalView
+  const main = view === 'day' ? dayView : view === 'cal' ? calView : view === 'ideas' ? ideasView : view === 'money' ? moneyView : view === 'play' ? playView : journalView
 
   return (
     <div className="app">
@@ -1042,7 +1086,7 @@ export default function App() {
         <main className="right">{main}</main>
       </div>
       <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-        {tabs.map(([k, l]) => <button key={k} aria-current={view === k ? 'page' : undefined} aria-label={k === 'money' && overs.length ? 'Money, over budget' : undefined} className={k === 'money' && overs.length ? 'bad' : undefined} onClick={() => setUi(u => ({ ...u, view: k, month: k === 'cal' ? sel.slice(0, 7) : u.month }))}>{k === 'money' && overs.length > 0 && <span className="badge" aria-hidden="true">!</span>}<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={ICONS[k]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" /></svg>{l}</button>)}
+        {tabs.map(([k, l]) => <button key={k} aria-current={view === k || (k === 'play' && view === 'journal') ? 'page' : undefined} aria-label={k === 'money' && overs.length ? 'Money, over budget' : undefined} className={k === 'money' && overs.length ? 'bad' : undefined} onClick={() => setUi(u => ({ ...u, view: k, month: k === 'cal' ? sel.slice(0, 7) : u.month }))}>{k === 'money' && overs.length > 0 && <span className="badge" aria-hidden="true">!</span>}<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={ICONS[k]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" /></svg>{l}</button>)}
       </nav>
 
       <Drawer open={!!sheet} onOpenChange={o => { if (!o) setSheet(null) }} shouldScaleBackground={false}>
