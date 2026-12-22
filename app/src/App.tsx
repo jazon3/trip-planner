@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type React from 'react'
+import { Scene, Postmark, SlotArt, KindArt, sceneFor, skyAt } from './art'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
 import { type Data, type Item, type Exp, type Entry, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
 
@@ -94,6 +95,7 @@ const X = () => <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="tru
 
 /* A journal photo, read from the phone's photo store when it's shown. */
 const urls = new Map<string, string>()
+const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches }
 function Photo({ id, alt }: { id: string; alt: string }) {
   const [u, setU] = useState(urls.get(id) || '')
   useEffect(() => { if (u) return; let live = true; getPhoto(id).then(b => { if (b && live) { const x = URL.createObjectURL(b); urls.set(id, x); setU(x) } }).catch(() => {}); return () => { live = false } }, [id, u])
@@ -168,6 +170,12 @@ export default function App() {
   const [drafts, setDrafts] = useState<Record<string, Draft>>(loadDrafts)
   useEffect(() => { saveDrafts(drafts) }, [drafts])
   const [mdate, setMdate] = useState<string | null>(null), [bar, setBar] = useState<number | null>(null), [bd, setBd] = useState<Record<string, { a: string; b: string }>>({})
+  const [dark, setDark] = useState(isDark), [, wake] = useState(0) // the scene goes to night with the phone's dark mode, and its sky catches up whenever the app is opened again
+  useEffect(() => {
+    const mq = matchMedia('(prefers-color-scheme: dark)'), look = () => setDark(isDark()), up = () => { if (!document.hidden) wake(n => n + 1) }, mo = new MutationObserver(look)
+    mq.addEventListener('change', look); mo.observe(document.documentElement, { attributeFilter: ['data-theme'] }); document.addEventListener('visibilitychange', up)
+    return () => { mq.removeEventListener('change', look); mo.disconnect(); document.removeEventListener('visibilitychange', up) }
+  }, [])
   const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
 
@@ -353,7 +361,17 @@ export default function App() {
   const removeExpense = (e: Exp) => act({ expenses: dropExpense(s.expenses, e.id), gone: [...s.gone, e.id] }, 'Expense deleted')
   const putOn = (b: Item, date: string, slot: string) => { setSheet(null); act({ items: [...s.items.filter(x => x.id !== b.id), { ...b, date, slot }] }, `Put on ${short(date)}, ${slotName(slot).toLowerCase()}`) }
   const place = (b: Item, slot: string) => putOn(b, sel, slot)
-  const toggle = (id: string) => { const done = { ...s.done }; if (done[id]) delete done[id]; else done[id] = true; up({ done }) }
+  // A day is finished once everything planned on it is done; it gets a postmark, and the trip's page in Calendar collects them.
+  const dayDone = (x: string, done = s.done) => { const its = s.items.filter(i => i.date === x); return its.length > 0 && its.every(i => done[i.id]) }
+  const placeOf = (x: string) => L(s.dayLabels[x] || null)?.name || tripOf(x)?.name || 'Day done'
+  const postmark = (x: string, waves = false) => <Postmark id={x + (waves ? 'w' : '')} place={placeOf(x)} date={[String(pd(x).getDate()), MON[pd(x).getMonth()].toUpperCase(), String(pd(x).getFullYear())]} waves={waves} />
+  const toggle = (id: string) => {
+    const done = { ...s.done }, on = !done[id], x = s.items.find(i => i.id === id)?.date
+    if (on) done[id] = true; else delete done[id]
+    up({ done })
+    if (on && x && dayDone(x, done)) { say(`That’s all of ${short(x)} done. Postmarked.`); return true }
+    return false
+  }
   const openEdit = (it: Item) => { setEd({ ...it }); setSheet({ t: 'edit', id: it.id }) }
   const saveEdit = () => {
     if (!ed) return; const text = ed.text.trim(); if (!text) { say('Give it a name first'); return }
@@ -431,7 +449,7 @@ export default function App() {
     if (!wide && ui.view === 'money') return [`${nA} and ${nB}`, 'Money']
     if (!wide && ui.view === 'ideas') return [`${bank.length} not on a day yet`, 'Ideas']
     if (!wide && ui.view === 'journal') return [`${s.journal.length} entr${s.journal.length === 1 ? 'y' : 'ies'}`, 'Journal']
-    return [`${MONL[selD.getMonth()]} ${selD.getFullYear()}${selTrip ? `, ${selTrip.name} day ${Math.round((+selD - +pd(selTrip.start)) / 864e5) + 1}` : ''}`, `${WD[selD.getDay()]} ${selD.getDate()}${compact ? ' ' + MON[selD.getMonth()] : ''}`]
+    return [`${(selTrip && !wide ? MON : MONL)[selD.getMonth()]} ${selD.getFullYear()}${selTrip ? `, ${selTrip.name} day ${Math.round((+selD - +pd(selTrip.start)) / 864e5) + 1}` : ''}`, `${WD[selD.getDay()]} ${selD.getDate()}${compact ? ' ' + MON[selD.getMonth()] : ''}`]
   }
   const [hSub, hTitle] = titleFor()
   const monthNav = ui.view === 'cal' && !wide
@@ -461,9 +479,16 @@ export default function App() {
   )
 
   /* ---------- Day ---------- */
+  const sky = sel === today ? skyAt(new Date().getHours()) : dark ? 'night' : 'day'
+  const soon = [...s.trips].filter(t => t.start > today).sort((a, b) => a.start.localeCompare(b.start))[0], soonIn = soon ? Math.round((+pd(soon.start) - +pd(today)) / 864e5) : 0
   const dayView = (
     <section className="sheet" aria-label={`Plan for ${long(sel)}`} onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
       onTouchEnd={e => { const dx = e.changedTouches[0].clientX - touch.current.x, dy = e.changedTouches[0].clientY - touch.current.y; if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) goDay(addD(sel, dx < 0 ? 1 : -1)) }}>
+      <div className={'scene-box sky-' + sky}>
+        <Scene kind={sceneFor(lab?.name || '')} sky={sky} />
+        {dayDone(sel) ? <span key={sel} className="scene-mark">{postmark(sel, true)}<span className="vh">{short(sel)} is finished</span></span>
+          : sel === today && soon && <button className="luggage" onClick={() => goDay(soon.start)}><b>{soonIn}</b><span>{soonIn === 1 ? 'day' : 'days'} to<br />{soon.name}</span></button>}
+      </div>
       <div className="day-head">
         <button className="chip" onClick={() => { dd({ newLabel: '' }); setSheet({ t: 'label' }) }} style={{ borderColor: lab?.color || 'var(--line)' }}>
           <span className="dot" style={{ background: lab?.color || 'transparent', borderColor: lab?.color || 'var(--mute)' }} />{lab ? lab.name : 'Add a label'}
@@ -480,22 +505,22 @@ export default function App() {
           {via(nxt) && <p className="next-v">{via(nxt)}</p>}
           <div className="row-btns">
             <a className="btn primary" href={dr.url} target="_blank" rel="noopener">{dr.label}</a>
-            <button className="btn" onClick={() => { toggle(nxt.id); say('Stamped. On to the next one.') }}>Mark done</button>
+            <button className="btn" onClick={() => { if (!toggle(nxt.id)) say('Stamped. On to the next one.') }}>Mark done</button>
           </div>
         </div>) })()}
 
       {s.bookings.filter(b => b.date === sel).map(b => (
-        <div key={b.id} className="booking">
+        <div key={b.id} className="booking"><div className="tk">
           <button className="booking-main" onClick={() => setSheet({ t: 'ticket', id: b.id })}>
-            <span className="kind">{b.kind}</span>
+            <span className="kind"><KindArt kind={b.kind} />{b.kind}</span>
             <span className="grow"><span className="pen">{b.title}</span><span className="mute small">{[b.time, b.code && `Booking ${b.code}`].filter(Boolean).join(', ')}{(b.time || b.code) && '. '}{b.photos.length ? `Show ticket${b.photos.length > 1 ? 's' : ''}` : 'Add a ticket photo'}</span></span>
           </button>
           <button className="x" aria-label={`Delete booking ${b.title}`} onClick={() => act({ bookings: s.bookings.filter(z => z.id !== b.id) }, 'Booking deleted')}><X /></button>
-        </div>))}
+        </div></div>))}
 
       {SLOTS.map(([k, label]) => { const its = onDay.filter(i => i.slot === k); return (
         <div key={k} className={'slot slot-' + k}>
-          <h2><span>{label}</span><span className="count">{its.length ? `${its.length} planned` : ''}</span>{its.length > 1 && <button className="reorder" onClick={() => setSheet({ t: 'order' })} aria-label={`Reorder ${label.toLowerCase()} plans`}>Reorder</button>}</h2>
+          <h2><SlotArt k={k} /><span>{label}</span><span className="count">{its.length ? `${its.length} planned` : ''}</span>{its.length > 1 && <button className="reorder" onClick={() => setSheet({ t: 'order' })} aria-label={`Reorder ${label.toLowerCase()} plans`}>Reorder</button>}</h2>
           {its.map(it => { const done = !!s.done[it.id], col = (L(it.label) || { color: '#6B7A8F' }).color, twin = onDay.find(o => o !== it && o.text.trim().toLowerCase() === it.text.trim().toLowerCase()); return (
             <div key={it.id} className={'line' + (done ? ' is-done' : '')}>
               <button className="tick" aria-pressed={done} aria-label={done ? `Mark ${it.text} not done` : `Mark ${it.text} done`} onClick={() => toggle(it.id)}>{done ? <Stamp id={it.id} /> : <span className="check" aria-hidden="true" />}</button>
@@ -547,6 +572,9 @@ export default function App() {
           <p className="pen big">{t.name}, {pd(t.start).getDate()} {MON[pd(t.start).getMonth()]} to {pd(t.end).getDate()} {MON[pd(t.end).getMonth()]} {pd(t.end).getFullYear()}</p>
           <p className="small">{st.planned} plans over {st.days} days, {st.empty} day{st.empty === 1 ? '' : 's'} with nothing planned.</p>
           <button className="btn primary" onClick={() => goDay(t.start)}>Go to day 1</button>
+          {st.days <= 60 && (() => { const ds = Array.from({ length: st.days }, (_, k) => addD(t.start, k)), n = ds.filter(x => dayDone(x)).length; return <>
+            <h3 className="stamps-h">Postmarks<span className="mute small">{n ? `${n} of ${st.days} days` : 'Finish a day’s plans to get its postmark'}</span></h3>
+            <div className="stamps">{ds.map(x => { const ok = dayDone(x); return <button key={x} className={ok ? 'got' : ''} aria-label={`${long(x)}, ${ok ? 'finished' : 'not finished yet'}`} onClick={() => goDay(x)}>{ok ? postmark(x) : <span className="blank"><b>{pd(x).getDate()}</b><i>{WD[pd(x).getDay()]}</i></span>}</button> })}</div></> })()}
         </div>) })}
       <button className="add-line" onClick={() => setSheet({ t: 'more' })}>{s.trips.length ? 'Add or change trips' : 'Add a trip to shade its days'}</button>
     </section>

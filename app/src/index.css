@@ -7,6 +7,7 @@
 @font-face { font-family: Barlow; font-weight: 500; font-display: swap; src: url(/fonts/barlow-500.woff2) format('woff2'); }
 @font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(/fonts/barlow-600.woff2) format('woff2'); }
 @font-face { font-family: Barlow; font-weight: 700; font-display: swap; src: url(/fonts/barlow-700.woff2) format('woff2'); }
+@font-face { font-family: Caveat; font-weight: 500; font-display: swap; src: url(/fonts/caveat-500.woff2) format('woff2'); }
 @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url(/fonts/barlow-condensed-600.woff2) format('woff2'); }
 @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(/fonts/barlow-condensed-700.woff2) format('woff2'); }
 
@@ -393,3 +394,54 @@ input[type=date] { min-width: 0; width: 100%; }
 @media (prefers-reduced-motion: no-preference) { .switch > i, .switch > i::after { transition: background .15s, transform .15s; } }
 .exp-main { flex: 1; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
 .one-tag { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; background: var(--sunk); font-size: 13px; font-weight: 600; }
+
+/* The scene at the top of a day (drawn in art.tsx). Its sky follows the time of day. */
+.scene-box { position: relative; height: 116px; margin: 12px 0 0; border-radius: 20px; overflow: hidden; background: linear-gradient(var(--sk1), var(--sk2)); }
+.scene { position: absolute; right: 0; bottom: 0; height: 100%; width: auto; max-width: none; overflow: visible; }
+.lit { display: none; fill: #ffd98a; }
+.sky-dawn { --sk1: #cfe0f0; --sk2: #fde3cc; --far: #e0c9cd; --mid: #b9a0b8; --near: #6f6a92; --water: #c3b3c9; --glint: #fff4e6; --sun: #f6b27a; --boat: #7a4b57; --sail: #f7d9b4; --hole: #fbe3cf; --post: #5b3a55; }
+.sky-day { --sk1: #bfdcf2; --sk2: #e8f3fb; --far: #b9d3e6; --mid: #86afd0; --near: #3f719f; --water: #6a9cc6; --glint: #ffffff; --sun: #ffd98a; --boat: #2b4f78; --sail: #f6efe2; --hole: #d5e8f6; --post: #1f4a78; }
+.sky-dusk { --sk1: #7f8cc2; --sk2: #f6bd9c; --far: #c79fb6; --mid: #8d79aa; --near: #4c4a82; --water: #6a669c; --glint: #ffe2c4; --sun: #ffcf94; --boat: #332f5c; --sail: #f0a27f; --hole: #f7cfa6; --post: #2c2a57; }
+.sky-night { --sk1: #22365c; --sk2: #48609a; --far: #3f5486; --mid: #2f4373; --near: #1b2a4e; --water: #283c68; --glint: #dfe9fa; --sun: #f4ecd0; --boat: #121d38; --sail: #d98f6a; --hole: #f5d48c; --post: #f3e6c4; }
+.sky-night .lit, .sky-dusk .lit { display: inline; }
+:root[data-theme=dark] .scene-box:not(.sky-night) .scene, :root[data-theme=dark] .scene-box:not(.sky-night) { filter: brightness(.9); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .scene-box:not(.sky-night), :root:not([data-theme=light]) .scene-box:not(.sky-night) .scene { filter: brightness(.9); } }
+@media (min-width: 1000px) { .scene-box { height: 150px; } }
+@media (prefers-reduced-motion: no-preference) { .drift { animation: drift 5s cubic-bezier(.15, .6, .3, 1) both; } @keyframes drift { from { transform: translateX(-70px); } } }
+/* How long until the trip, as a luggage tag */
+.luggage { position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 8px; min-height: 48px; max-width: 200px; padding: 4px 14px 4px 30px; border: 0; border-radius: 24px 10px 10px 24px; background: var(--card); color: var(--ink); text-align: left; font-size: 14px; font-weight: 600; line-height: 1.15; box-shadow: 0 2px 6px rgba(20, 40, 70, .2); }
+.luggage::before { content: ''; position: absolute; left: 11px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--sk1); box-shadow: inset 0 0 0 1.5px var(--line); }
+.luggage b { font: 700 34px/1 "Barlow Condensed", sans-serif; }
+/* Postmarks */
+.postmark { display: block; }
+.scene-mark { position: absolute; left: 10px; top: 8px; color: var(--post); transform: rotate(-9deg); }
+.scene-mark .postmark { height: 92px; width: auto; }
+.scene-mark .pm-back { fill: color-mix(in srgb, var(--sk1) 62%, transparent); }
+@media (prefers-reduced-motion: no-preference) { .scene-mark .postmark { animation: thunk .35s cubic-bezier(.2, 1.4, .45, 1); } }
+.stamps-h { margin: 10px 0 0; width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; font: 700 20px/1.1 "Barlow Condensed", sans-serif; }
+.stamps-h .small { font-family: Barlow, sans-serif; font-weight: 400; }
+.stamps { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 8px 4px; }
+.stamps button { aspect-ratio: 1; padding: 0; border: 0; background: none; color: var(--mute); display: grid; place-items: center; }
+.stamps .postmark { width: 100%; height: auto; }
+.stamps .got { color: var(--pri); } .stamps .got:nth-child(3n) { color: var(--dusk-ink); } .stamps .got:nth-child(3n + 2) { color: var(--dawn-ink); }
+.stamps .got:nth-child(odd) svg { transform: rotate(-8deg); } .stamps .got:nth-child(4n) svg { transform: rotate(11deg); } .stamps .got:nth-child(4n + 2) svg { transform: rotate(5deg); }
+.blank { width: 86%; aspect-ratio: 1; border: 1.5px dashed var(--mute); border-radius: 50%; display: grid; place-content: center; justify-items: center; }
+.blank b { font: 700 20px/1 "Barlow Condensed", sans-serif; } .blank i { font: 500 13px/1.1 Barlow, sans-serif; }
+/* Bookings as tickets: a stub, a tear line and two notches */
+.booking { padding: 0; border: 0; border-radius: 0; filter: drop-shadow(0 1px 2px rgba(20, 40, 70, .28)); }
+.tk { flex: 1; display: flex; align-items: center; background: var(--card); border-radius: 14px; overflow: hidden; -webkit-mask: radial-gradient(circle 8px at 78px 0, #0000 96%, #000) top / 100% 51% no-repeat, radial-gradient(circle 8px at 78px 100%, #0000 96%, #000) bottom / 100% 51% no-repeat; mask: radial-gradient(circle 8px at 78px 0, #0000 96%, #000) top / 100% 51% no-repeat, radial-gradient(circle 8px at 78px 100%, #0000 96%, #000) bottom / 100% 51% no-repeat; }
+.tk .booking-main { align-self: stretch; gap: 0; align-items: stretch; }
+.tk .booking-main .grow { padding: 14px 4px 14px 14px; justify-content: center; }
+.tk .kind { flex: none; width: 78px; padding: 12px 4px; border-radius: 0; border-right: 2px dashed var(--card); background: var(--pri); color: var(--on-pri); display: grid; place-content: center; justify-items: center; gap: 4px; }
+.tk > .x { margin-right: 6px; }
+/* Little drawings beside each part of the day */
+.slot h2 .slot-art { flex: none; align-self: center; margin: -4px -3px -4px 0; }
+/* The journal as a scrapbook: handwriting, prints and tape */
+.journal .entry { position: relative; margin: 18px 0 14px; padding: 18px 14px 14px; border: 0; border-radius: 6px; background: var(--card); box-shadow: 0 1px 3px rgba(20, 40, 70, .22); }
+.journal .entry::before { content: ''; position: absolute; top: -10px; left: 50%; width: 92px; height: 22px; margin-left: -46px; transform: rotate(-2deg); background: color-mix(in srgb, var(--dusk-ink) 26%, transparent); }
+.journal div > .entry:nth-of-type(even)::before { background: color-mix(in srgb, var(--dawn-ink) 26%, transparent); transform: rotate(2.5deg); }
+.journal .entry-t { font: 500 25px/1.2 Caveat, "Barlow", sans-serif; }
+.journal .photos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; padding: 8px 4px 4px; }
+.journal .photos img { padding: 7px 7px 22px; border-radius: 2px; background: #fff; box-shadow: 0 1px 4px rgba(20, 40, 70, .35); aspect-ratio: 5 / 6; transform: rotate(-2deg); }
+.journal .photos :nth-child(even) { transform: rotate(1.8deg); } .journal .photos :nth-child(3n) { transform: rotate(-.8deg); }
+@media (min-width: 700px) { .journal .photos { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
