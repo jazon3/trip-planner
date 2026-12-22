@@ -16,11 +16,12 @@ export type Exp = { id: string; date: string; title: string; cat: string | null;
 export type Entry = { id: string; date: string; who: 'a' | 'b'; text: string; photos: string[] }
 export type Booking = { id: string; date: string; kind: string; title: string; time: string; code: string; photos: string[] }
 export type Trip = { id: string; name: string; start: string; end: string }
+export type Period = 'day' | 'week' | 'month' | 'trip' | 'all'
 export type Data = {
   v: 2; items: Item[]; labels: Label[]; dayLabels: Record<string, string>; done: Record<string, boolean>
   bookings: Booking[]; cats: Cat[]; expenses: Exp[]; names: { a: string; b: string }
-  rate: number; rateStr: string; hkd: number; hkdStr: string; mop: number; mopStr: string; period: 'trip' | 'month' | 'all'
-  budgets: Record<string, Budget>  // 'trip:<id>' for a trip, 'month' for every month
+  rate: number; rateStr: string; hkd: number; hkdStr: string; mop: number; mopStr: string; period: Period
+  budgets: Record<string, Budget>  // 'day', 'week' and 'month' for every one of those, 'trip:<id>' for a trip
   journal: Entry[]; trips: Trip[]
   gone: string[]   // ids of deleted expenses and entries, so adding someone's file can't bring them back
   locks: true      // settled expenses have their rates locked (older data gets this once, in clean())
@@ -115,10 +116,10 @@ export function clean(o: any): Data | null {
   // Debts settled before rates were locked: lock them now, at the current rates.
   let by = ''
   if (o.locks !== true) for (let i = d.expenses.length - 1; i >= 0; i--) { const e = d.expenses[i]; if (e.settle) by = e.id; if (by && !e.fx) d.expenses[i] = { ...e, fx: rateOf(d, e.cur), lockedBy: by } }
-  d.period = ['trip', 'month', 'all'].includes(o.period) ? o.period : 'trip'
+  d.period = ['day', 'week', 'month', 'trip', 'all'].includes(o.period) ? o.period : 'trip'
   d.journal = arr(o.journal).filter(j => j && isDate(j.date)).map(j => ({ id: id(j.id), date: j.date, who: j.who === 'b' ? 'b' : 'a', text: str(j.text, 5000), photos: arr(j.photos).filter(okId).slice(0, 24) }))
   for (const [k, v] of Object.entries(o.budgets || {})) {
-    if (k !== 'month' && !/^trip:[\w-]{1,40}$/.test(k)) continue
+    if (!['day', 'week', 'month'].includes(k) && !/^trip:[\w-]{1,40}$/.test(k)) continue
     const n = (x: any) => typeof x === 'number' && isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null
     const inUsd = (v as any)?.cur === 'USD', conv = (x: number | null) => x === null ? null : inUsd ? x : Math.round(x / d.rate * 100) / 100
     const b: Budget = { a: conv(n((v as any)?.a)), b: conv(n((v as any)?.b)), cur: 'USD' }; if (b.a || b.b) d.budgets[k] = b
