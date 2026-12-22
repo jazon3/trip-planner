@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Ride, type Pair } from './buddies'
 
 /* Paper-cut scenes for the top of a day. Each is drawn on a 400 x 130 stage pinned to the right, with ground and water
    running on to the left, so it fits any width. Colours come from the .sky-* classes in index.css. */
@@ -20,7 +21,6 @@ const grid = (x: number, y: number, cols: number, rows: number, dx = 5, dy = 7):
 const Water = () => <><rect x="-1400" y="106" width="1810" height="30" fill={W} /><path d="M-60 116h34M20 122h46M120 114h28M196 121h52M300 115h36M352 123h30M-240 119h50M-400 114h40M-560 121h44" stroke="var(--glint)" strokeWidth="1.6" strokeLinecap="round" /></>
 const Ridge = ({ d, fill }: { d: string; fill: string }) => <path d={d} fill={fill} />
 const FAR = 'M-1400 106V84Q-1200 60-1000 84T-600 82T-260 78Q-140 58-20 80Q60 52 140 74Q220 44 300 70Q350 56 410 66V106Z'
-const Boat = ({ x, y, children }: { x: number; y: number; children: ReactNode }) => <g className="drift"><g transform={`translate(${x} ${y})`}>{children}</g></g>
 const Tree = ({ x, y, s = 1 }: { x: number; y: number; s?: number }) => <g transform={`translate(${x} ${y}) scale(${s})`}><rect x="-1.2" y="-8" width="2.4" height="9" fill={N} /><ellipse cx="0" cy="-15" rx="7" ry="9" fill={N} /></g>
 
 const SCENES: Record<Kind, ReactNode> = {
@@ -33,17 +33,15 @@ const SCENES: Record<Kind, ReactNode> = {
     <Rects fill={N} r={[[226, 74, 16, 32], [278, 80, 18, 26], [150, 84, 18, 22]]} />
     <Lit at={[...grid(64, 40, 3, 8), ...grid(202, 36, 4, 9), ...grid(119, 60, 2, 6), ...grid(347, 56, 2, 6), ...grid(304, 64, 2, 5), ...grid(229, 79, 3, 3)]} />
     <Water />
-    <Boat x={300} y={110}><path d="M-26 0h52l-6 10h-40z" fill="var(--boat)" /><path d="M-20-7h40v7h-40zM-14-13h28v6h-28z" fill="var(--sail)" /><path d="M-15-3.5h30M-9-10h18" stroke="var(--boat)" strokeWidth="2.4" strokeDasharray="3 2.4" /><rect x="-2.5" y="-20" width="5" height="7" fill="var(--boat)" /></Boat>
   </>,
   gz: <>
     <Ridge d={FAR} fill={F} />
     <Rects fill={M} r={[[92, 70, 18, 36], [114, 60, 14, 46], [216, 76, 22, 30], [330, 66, 16, 40], [350, 54, 14, 52], [368, 72, 22, 34]]} />
     <path d="M146 106V36q9-10 18 0v70zM176 106V28h16l4 6v72z" fill={M} />
-    <path d="M266 106C278 78 279 62 271 32L293 28C287 60 288 78 300 106Z" fill={N} /><path d="M282 30V4" stroke={N} strokeWidth="2.4" strokeLinecap="round" /><path d="M271 40l19 10M273 52l15 9M276 64l11 7M275 76l15 7M271 90l24 7M291 40l-17 12M289 53l-13 10M287 66l-11 8M290 80l-16 9M296 93l-22 8" stroke="var(--glint)" strokeWidth="1.1" />
+    <g transform="translate(-60 0)"><path d="M266 106C278 78 279 62 271 32L293 28C287 60 288 78 300 106Z" fill={N} /><path d="M282 30V4" stroke={N} strokeWidth="2.4" strokeLinecap="round" /><path d="M271 40l19 10M273 52l15 9M276 64l11 7M275 76l15 7M271 90l24 7M291 40l-17 12M289 53l-13 10M287 66l-11 8M290 80l-16 9M296 93l-22 8" stroke="var(--glint)" strokeWidth="1.1" /></g>
     <Rects fill={N} r={[[240, 88, 24, 18], [304, 84, 20, 22], [196, 90, 18, 16]]} />
     <Lit at={[...grid(149, 42, 3, 8), ...grid(180, 34, 3, 9), ...grid(352, 60, 2, 6), ...grid(117, 66, 2, 5)]} />
     <Water />
-    <Boat x={196} y={111}><path d="M-34 0h66q-3 9-10 9h-46q-8 0-10-9z" fill="var(--boat)" /><path d="M-26-7h46l6 7h-54z" fill="var(--sail)" /><path d="M-20-3.4h38" stroke="var(--boat)" strokeWidth="2.6" strokeDasharray="4 2.6" /></Boat>
   </>,
   sz: <>
     <Ridge d={FAR} fill={F} />
@@ -53,7 +51,6 @@ const SCENES: Record<Kind, ReactNode> = {
     <Lit at={[...grid(190, 54, 3, 7), ...grid(135, 62, 2, 6), ...grid(304, 66, 2, 5), ...grid(271, 75, 2, 4), ...grid(349, 58, 2, 6)]} />
     <Water />
     <path d="M-60 104H110M20 106V62M-46 104L20 66l66 38M-20 104l40-32 40 32M4 104l16-22 16 22" stroke={N} strokeWidth="1.8" fill="none" />
-    <Boat x={330} y={112}><path d="M-12 0h24l-4 6h-16z" fill="var(--boat)" /><path d="M0-22v20M1-21q13 8 12 18H1zM-1-17q-9 6-9 14h9z" fill="var(--sail)" stroke="var(--boat)" strokeWidth=".8" /></Boat>
   </>,
   mo: <>
     <Ridge d={FAR} fill={F} />
@@ -62,13 +59,11 @@ const SCENES: Record<Kind, ReactNode> = {
     <path d="M226 98V60h8V46h10V34h10l10-14 10 14h10v12h10v14h8v38z" fill={N} /><path d="M264 20v-9M259.5 14.5h9" stroke={N} strokeWidth="2" /><g fill="var(--hole)"><path d="M237 98V84q5-8 10 0v14zM258 98V80q6-9 12 0v18zM281 98V84q5-8 10 0v14zM246 72v-8q4-6 8 0v8zM260 72v-9q4-6 8 0v9zM274 72v-8q4-6 8 0v8zM260 50v-6q4-5 8 0v6z" /></g><path d="M216 98h96v3h-96zM210 101h108v5H210z" fill={N} />
     <Lit at={[...grid(174, 78, 2, 3), ...grid(357, 66, 2, 5), ...grid(334, 76, 3, 3)]} />
     <Water /><path d="M-200 106q50-30 100 0t100 0 90 0" stroke={N} strokeWidth="2.4" fill="none" />
-    <Boat x={340} y={112}><path d="M-15 0h32l-6 7h-20z" fill="var(--boat)" /><path d="M-9-2q-4-14 2-22 6 8 3 22zM2-2q-3-18 5-28 9 12 5 28z" fill="var(--sail)" /></Boat>
   </>,
   travel: <>
     <Ridge d={FAR} fill={F} /><Ridge d="M-1400 112V92Q-900 70-500 94T0 88Q120 66 230 90T410 78V112Z" fill={M} />
-    <path d="M292 30l22-7q5-1 5 1.500t-4 3.500l-9 3 -5 12h-4l1-10-8 2.5-3 4h-3l1-6z" fill={N} /><path d="M286 34Q220 46 150 40" stroke="var(--glint)" strokeWidth="2" strokeDasharray="2 6" strokeLinecap="round" fill="none" />
+    <g transform="translate(-6 -15)"><path d="M292 30l22-7q5-1 5 1.500t-4 3.500l-9 3 -5 12h-4l1-10-8 2.5-3 4h-3l1-6z" fill={N} /><path d="M286 34Q220 46 150 40" stroke="var(--glint)" strokeWidth="2" strokeDasharray="2 6" strokeLinecap="round" fill="none" /></g>
     <path d="M-1400 100H410v5H-1400z" fill={N} /><path d={Array.from({ length: 26 }, (_, i) => `M${370 - i * 70} 104v30`).join('')} stroke={N} strokeWidth="7" />
-    <g className="drift far"><path d="M70 98V86q0-3 4-3h186q26 0 40 15z" fill="var(--sail)" /><path d="M70 94h222" stroke="var(--boat)" strokeWidth="2.6" /><path d="M80 88.500h166" stroke={N} strokeWidth="4" strokeDasharray="9 4" /><path d="M256 86q14 0 23 6h-23z" fill={N} /></g>
   </>,
   school: <>
     <Ridge d={FAR} fill={F} /><Ridge d="M-1400 130V98Q-700 86-200 98T410 96V130Z" fill={M} />
@@ -85,7 +80,7 @@ const SCENES: Record<Kind, ReactNode> = {
   </>,
 }
 
-export function Scene({ kind, sky }: { kind: Kind; sky: Sky }) {
+export function Scene({ kind, sky, pair }: { kind: Kind; sky: Sky; pair: Pair }) {
   const sun = sky === 'dawn' ? [150, 74, 15] : sky === 'day' ? [350, 30, 12] : sky === 'dusk' ? [150, 80, 17] : [350, 28, 11]
   return (
     <svg className="scene" viewBox="0 0 400 130" width="400" height="130" aria-hidden="true">
@@ -94,6 +89,7 @@ export function Scene({ kind, sky }: { kind: Kind; sky: Sky }) {
       {sky === 'night' && <circle cx={sun[0] + 5} cy={sun[1] - 3} r={sun[2] - 1} fill="var(--sk1)" />}
       {sky === 'day' && <path d="M26 34q3-9 12-7 5-9 14-3 9-1 9 7 5 1 4 5H22q-3-2 4-2zM336 26q3-7 10-5 4-7 11-2 8-1 8 6h-30z" fill="var(--glint)" />}
       {SCENES[kind]}
+      <Ride kind={kind} p={pair} />
     </svg>
   )
 }
