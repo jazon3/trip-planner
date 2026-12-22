@@ -345,7 +345,8 @@ export default function App() {
   // How someone stands against each of their budgets on a date: this is what every over-budget warning reads.
   const me: 'a' | 'b' = isYou(nB) && !isYou(nA) ? 'b' : 'a', them: 'a' | 'b' = me === 'a' ? 'b' : 'a'
   // The other person is only around on the days of a trip you're both on. Every other day is just yours.
-  const AB = ['a', 'b'] as const, both = (x: string) => bothOn(s, x), hereOn = (x: string): readonly ('a' | 'b')[] => both(x) ? AB : [me], duo = s.trips.some(t => !t.solo)
+  // Pages that aren't about one day (Money, Play) go by the day you're looking at as well as today, since that's the day in the header.
+  const AB = ['a', 'b'] as const, both = (x: string) => bothOn(s, x), together = both(sel) || both(today), here: readonly ('a' | 'b')[] = together ? AB : [me], duo = s.trips.some(t => !t.solo)
   type Stand = { key: string; name: string; budget: number; spent: number; left: number; over: boolean; close: boolean }
   const spentIn = (list: Exp[], w: 'a' | 'b', a: string, b: string, short: boolean) => list.reduce((n, e) => e.settle || (short && e.oneOff) || e.date < a || e.date > b ? n : n + share(e)[w], 0)
   const standing = (list: Exp[], w: 'a' | 'b', date: string): Stand[] => ([['day', date === today ? 'today' : 'that day'], ['week', weekOf(date) === weekOf(today) ? 'this week' : 'that week'], ['month', date.slice(0, 7) === today.slice(0, 7) ? 'this month' : 'that month'], ...(curTrip && date >= curTrip.start && date <= curTrip.end ? [[tripKey, curTrip.name]] : [])] as [string, string][]).map(([key, name]) => {
@@ -554,7 +555,7 @@ export default function App() {
   /* ---------- the header ---------- */
   const titleFor = () => {
     if (!wide && ui.view === 'cal') return [String(cy), MONL[cm - 1]]
-    if (!wide && ui.view === 'money') return [both(today) ? `${nA} and ${nB}` : isYou(who(me)) ? 'Just you today' : who(me), 'Money']
+    if (!wide && ui.view === 'money') return [together ? `${nA} and ${nB}` : isYou(who(me)) ? 'Just you' : who(me), 'Money']
     if (!wide && ui.view === 'ideas') return [`${bank.length} not on a day yet`, 'Ideas']
     if (!wide && ui.view === 'play') { const n = pointsIn(s.purse[me]); return [`${n} point${n === 1 ? '' : 's'}, ${bank.length} idea${bank.length === 1 ? '' : 's'}`, 'Play'] }
     if (!wide && ui.view === 'journal') return [`${s.journal.length} entr${s.journal.length === 1 ? 'y' : 'ies'}`, 'Journal']
@@ -592,7 +593,7 @@ export default function App() {
 
   /* ---------- points: each of you, for each finished day within your own day budget ---------- */
   // Someone who isn't here today, or who has their own copy of the app, collects and spins there.
-  const players: readonly ('a' | 'b')[] = s.apart ? [me] : hereOn(today), pot = (w: 'a' | 'b') => pointsIn(s.purse[w]), dayBudget = !!s.budgets.day?.[me]
+  const players: readonly ('a' | 'b')[] = s.apart ? [me] : here, pot = (w: 'a' | 'b') => pointsIn(s.purse[w]), dayBudget = !!s.budgets.day?.[me]
   const up1 = (w: 'a' | 'b', f: (p: Purse) => Purse) => setS(o => ({ ...o, purse: { ...o.purse, [w]: f(o.purse[w]) } }))
   type Earned = { x: string; w: 'a' | 'b'; n: number; spent: number; budget: number; logged: boolean }
   const toCollect: Earned[] = []
@@ -727,7 +728,7 @@ export default function App() {
   const moneyView = (
     <section className="bill" aria-label="Money">
       <section className={'stand' + (overs.length ? ' bad' : '')} aria-label="Your budgets now">
-        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{hereOn(today).map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? '#454b66' : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} wear={s.purse[w].wear} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
+        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{here.map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? '#454b66' : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} wear={s.purse[w].wear} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
         {overs.length > 0 && <p className="stand-h"><Warn size={20} />{isYou(who(me)) ? 'You’re over budget' : `${who(me)} is over budget`}</p>}
         {anyBudget ? <>
           {now.map(x => { const k = (x.key.startsWith('trip:') ? 'trip' : x.key) as Data['period']; return (
@@ -741,7 +742,7 @@ export default function App() {
         : <><p className="pen">Set a budget for each day, week and month</p><p className="mute small">The app warns you in red as soon as you go over, and before you save the expense that does it.</p><button className="btn full" onClick={openBudgets}>Set budgets</button></>}
       </section>
       <button className="btn primary full" onClick={openExpense}>Add expense</button>
-      {(!square || both(today)) && <div className="owe">
+      {(!square || together) && <div className="owe">
         <div className="grow"><p className="owe-t">{balance}</p><p className="mute small">{square ? 'Nobody owes anything.' : 'Counting everything logged, converted at your rates.'}</p></div>
         {!square && <button className="btn primary" onClick={settle}>Settle up</button>}
       </div>}
@@ -892,7 +893,7 @@ export default function App() {
   }
   const turnRef = useRef(turn), spinRef = useRef(spin); turnRef.current = turn; spinRef.current = spin
   const oldPages = s.journal.length + Object.values(drafts).filter(x => x.text.trim() || x.photos.length).length
-  const mode = pmode || (toCollect.length || players.some(w => pot(w) >= SPIN) ? 'prizes' : 'ideas'), pairNow = { a: kindOf('a'), b: kindOf('b'), ma: (cheer ? 'dance' : 'idle') as Mood, mb: (cheer ? 'dance' : 'idle') as Mood, wa: s.purse.a.wear, wb: s.purse.b.wear, only: both(today) ? undefined : me }
+  const mode = pmode || (toCollect.length || players.some(w => pot(w) >= SPIN) ? 'prizes' : 'ideas'), pairNow = { a: kindOf('a'), b: kindOf('b'), ma: (cheer ? 'dance' : 'idle') as Mood, mb: (cheer ? 'dance' : 'idle') as Mood, wa: s.purse.a.wear, wb: s.purse.b.wear, only: together ? undefined : me }
   const playView = (
     <section className="play" aria-label="Play">
       <div className="play-m">
@@ -906,7 +907,7 @@ export default function App() {
         {mode === 'prizes' ? <>
         {players.length > 1 && choose(spinner, AB.map(w => [w, `${who(w)}, ${pot(w)}`] as ['a' | 'b', string]), v => setTurner(v), 'Whose points')}
         <div className="points"><Coin size={34} /><b>{points}</b><span className="grow"><span className="pen">point{points === 1 ? '' : 's'}</span><span className="mute small">{dayBudget ? '10 for a day within budget, and up to 10 more the further under you are' : 'Set a day budget to start earning'}</span></span>{!dayBudget && <button className="btn small-b" onClick={openBudgets}>Set it</button>}</div>
-        {s.apart && both(today) && <p className="mute small center-t">{poss(who(them))} points and outfits are on their own phone.</p>}
+        {s.apart && together && <p className="mute small center-t">{poss(who(them))} points and outfits are on their own phone.</p>}
         <button className="machine-b" tabIndex={-1} aria-hidden="true" onClick={spin}><Machine prizes colors={MIX} out={won} pair={pairNow} /></button>
         {owned.size >= ALL.length ? <p className="center-t pen">You’ve found every outfit in every color!</p>
           : <button className="btn primary full" onClick={spin} disabled={!!won || points < SPIN}>{won ? 'Here it comes' : points < SPIN ? `${SPIN - points} more point${SPIN - points === 1 ? '' : 's'} for a spin` : `Spin for ${SPIN} points`}</button>}
@@ -1323,7 +1324,7 @@ export default function App() {
       {masthead}
       <div style={{ height: headH }} aria-hidden="true" />
       <div className={wide ? 'panes' : 'one'}>
-        {wide && <aside className="left">{calView}<div className="mini-bill"><p className="mute small">Spent{folk().length > 1 ? ' together' : ''}, {periodName}</p><p className="pen big">{fd(total)}</p>{(!square || both(today)) && <p className="small">{balance}</p>}</div></aside>}
+        {wide && <aside className="left">{calView}<div className="mini-bill"><p className="mute small">Spent{folk().length > 1 ? ' together' : ''}, {periodName}</p><p className="pen big">{fd(total)}</p>{(!square || together) && <p className="small">{balance}</p>}</div></aside>}
         <main className="right">{main}</main>
       </div>
       <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
