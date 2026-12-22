@@ -35,3 +35,9 @@ self.addEventListener('fetch', e => {
     return res || new Response('Offline, and this file was not saved yet.', { status: 503, headers: { 'Content-Type': 'text/plain' } });
   })());
 });
+
+/* Tapping a reminder opens the app, or brings it forward if it's already open. */
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(all => all.length ? all[0].focus() : self.clients.openWindow('./')));
+});

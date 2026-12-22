@@ -6,7 +6,9 @@ Live at **https://jazon3.github.io/trip-planner/**.
 - **Day:** morning, afternoon and evening plans; tap the circle to stamp something done; an Up next card with directions on today.
 - **Calendar:** any month, with trips shaded and coloured dots for what's planned.
 - **Ideas:** everything not on a day yet, with search and a filter by label; open one to read its notes and put it on any date.
-- **Scenes, buddies and souvenirs:** each day opens with a drawing of where you are under a sky that follows the clock. Two animals you choose live in it and react to the day, finished days are postmarked, and each finished plan puts a matching souvenir on a shelf in the Journal.
+- **Scenes, buddies and souvenirs:** each day opens with a drawing of where you are under a sky that follows the clock. Two animals you choose live in it and react to the day, finished days are postmarked, and each finished plan puts a matching souvenir on a shelf in Play.
+- **Plans that are also to-dos:** any plan can have a checklist, repeat (on set days, or some days after it was last done), reminders, a priority and tags. Reminders show while the app is open; a web app can't ring a closed phone, so each can be added to the phone's calendar, which can.
+- **Play:** a capsule machine. Fill it with ideas and it picks one for a free day, or spend points on prizes: each person earns 10 for every day within their day budget, and 20 buys a turn for a coupon to use on each other or an outfit for the buddies.
 - **Money:** shared spending for two people in RMB, HK dollars, Macau patacas or US dollars, shown in US dollars at your own rates, with day, week, month and trip budgets for each person, red warnings when one is broken, a monthly recap, a budget pie each, your own categories and a running "who owes whom".
 - **Journal:** a few lines and photos for each day, from either of you.
 - **Bookings:** trains, flights and hotels on their day, with ticket photos that open offline.

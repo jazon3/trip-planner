@@ -3,9 +3,11 @@ import type React from 'react'
 import { Scene, Postmark, SlotArt, KindArt, sceneFor, skyAt } from './art'
 import { Buddy, BUDDIES, type BuddyKind, type Mood } from './buddies'
 import { Machine } from './capsule'
+import { DAY_POINTS, TURN_COST, balance as pointsIn, drawPrize, WEARS, WearArt, RARE, Coin } from './prizes'
+import { runs, nextRun, copyOn, itemsOn, afterDone, rekey, ruleText, alertText, clock, reminders, calendarFile, tidyTag, extras } from './tasks'
 import { Keep, keepFor, keepName, tintOf } from './souvenirs'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
-import { type Data, type Item, type Exp, type Entry, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
+import { type Data, type Item, type Exp, type Entry, type Repeat, type Prize, type Step, type Alert, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
 
 /* ---------- words and numbers ---------- */
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -23,7 +25,7 @@ const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
 type View = 'day' | 'cal' | 'ideas' | 'money' | 'play' | 'journal'
-type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string; cap?: boolean } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'cap'; id: string }
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string; cap?: boolean } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'cap'; id: string } | { t: 'prize'; id: string } | { t: 'wins' }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* Panels opened from another panel go back to it; the rest close. */
@@ -94,11 +96,19 @@ const ICONS: Record<string, string> = {
   journal: 'M6 3.5h11a1.5 1.5 0 0 1 1.5 1.5v15l-3.5-2-3.5 2-3.5-2-3.5 2V5A1.5 1.5 0 0 1 6 3.5zM8.5 8h7M8.5 11.5h7'
 }
 const Warn = ({ size = 16 }: { size?: number }) => <svg className="warn-i" width={size} height={size} viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6 15 14.2H1z" fill="currentColor" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /><path d="M8 6.2v3.4M8 11.9v.1" stroke="var(--bad-bg)" strokeWidth="1.7" strokeLinecap="round" /></svg>
-const Chev = ({ d }: { d: 'l' | 'r' }) => <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d={d === 'l' ? 'M11 3 5 9l6 6' : 'm7 3 6 6-6 6'} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+const Chev = ({ d }: { d: 'l' | 'r' | 'u' }) => <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d={d === 'l' ? 'M11 3 5 9l6 6' : d === 'u' ? 'm3 11 6-6 6 6' : 'm7 3 6 6-6 6'} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
 const X = () => <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
 
 /* A journal photo, read from the phone's photo store when it's shown. */
 const urls = new Map<string, string>()
+const IC: Record<string, string> = {
+  steps: 'M2.5 4.2l1.3 1.3 2.2-2.5M2.5 11.2l1.3 1.3 2.2-2.5M8.5 4.5h5M8.5 11.5h5', repeat: 'M3 7.5V6.5a2.5 2.5 0 0 1 2.5-2.5H13M11 1.8L13.2 4 11 6.2M13 8.5v1a2.5 2.5 0 0 1-2.5 2.5H3M5 9.8L2.8 12 5 14.2',
+  bell: 'M8 2a4 4 0 0 0-4 4c0 4-1.5 5-1.5 5h11S12 10 12 6a4 4 0 0 0-4-4zM6.7 13.5a1.5 1.5 0 0 0 2.6 0', flag: 'M3.5 14V2.5M3.5 3h8.5l-2 3 2 3H3.5', tag: 'M2.5 2.5h5.2l5.8 5.8-5.2 5.2-5.8-5.8zM5.5 5.5h.01' }
+const Ic = ({ k, size = 14 }: { k: string; size?: number }) => <svg className={'ic ic-' + k} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={IC[k]} /></svg>
+const CONF: [number, string, number][] = [[6, '#f4c767', 0], [14, '#e79a9f', .15], [22, '#6495c8', .05], [31, '#86b58f', .22], [40, '#a38fd2', .1], [49, '#f4c767', .28], [57, '#e79a9f', .02], [66, '#6495c8', .18], [74, '#a38fd2', .08], [82, '#86b58f', .25], [90, '#f4c767', .12], [96, '#e79a9f', .2]]
+const MIX = ['#a38fd2', '#f4c767', '#6495c8', '#e79a9f', '#86b58f', '#a38fd2', '#e3a860', '#6495c8', '#e79a9f', '#a38fd2', '#5f9ea6', '#f4c767', '#e79a9f', '#6495c8', '#a38fd2']
+const PRI = ['', 'High', 'Medium', 'Low'], SEEN = 'planner-seen-alerts'
+const readSeen = (): Record<string, string> => { try { const o = JSON.parse(localStorage.getItem(SEEN) || '{}'), old = addD(iso(new Date()), -45); return Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'string' && v > old)) as Record<string, string> } catch { return {} } }
 const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches }
 function Photo({ id, alt }: { id: string; alt: string }) {
   const [u, setU] = useState(urls.get(id) || '')
@@ -162,7 +172,7 @@ export default function App() {
   const today = iso(new Date())
   const [ui, setUi] = useState({ view: 'day' as View, date: today, month: today.slice(0, 7) })
   const [sheet, setSheet] = useState<Sheet>(null)
-  const [toast, setToast] = useState<{ m: string; undo?: boolean; reload?: boolean; bad?: boolean; keep?: Item } | null>(first.note ? { m: first.note } : null)
+  const [toast, setToast] = useState<{ m: string; undo?: boolean; reload?: boolean; bad?: boolean; keep?: Item; open?: string } | null>(first.note ? { m: first.note } : null)
   const [wide, setWide] = useState(() => matchMedia('(min-width: 720px)').matches)
   const [compact, setCompact] = useState(false), [headH, setHeadH] = useState(0), head = useRef<HTMLElement>(null)
   const [canInstall, setCanInstall] = useState(!!window.__bip)
@@ -182,8 +192,9 @@ export default function App() {
   }, [])
   const [cheer, setCheer] = useState(false), ct = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), [allKeeps, setAllKeeps] = useState(false)
   const hop = () => { clearTimeout(ct.current); setCheer(true); ct.current = setTimeout(() => setCheer(false), 2400) }
-  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => { clearTimeout(ft.current); setFalling(null) }, [ui.view])
+  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), [won, setWon] = useState<string | null>(null), [pmode, setPmode] = useState<'ideas' | 'prizes' | null>(null), [turner, setTurner] = useState<'a' | 'b' | null>(null), [newCoupon, setNewCoupon] = useState(''), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => { clearTimeout(ft.current); setFalling(null); setWon(null) }, [ui.view])
+  const [seen, setSeen] = useState(readSeen), [stepText, setStepText] = useState(''), [tagText, setTagText] = useState(''), [al, setAl] = useState<Alert>({ days: 0, at: '09:00' }), [tf, setTf] = useState('')
   const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
 
@@ -213,7 +224,7 @@ export default function App() {
   }, [sheet])
 
   /* ---------- saving and undo ---------- */
-  const say = (m: string, opt: { undo?: boolean; reload?: boolean; bad?: boolean; keep?: Item } = {}) => { clearTimeout(tt.current); setToast({ m, ...opt }); tt.current = setTimeout(() => setToast(null), opt.undo || opt.bad ? 6000 : opt.reload ? 15000 : 2600) }
+  const say = (m: string, opt: { undo?: boolean; reload?: boolean; bad?: boolean; keep?: Item; open?: string } = {}) => { clearTimeout(tt.current); setToast({ m, ...opt }); tt.current = setTimeout(() => setToast(null), opt.undo || opt.bad || opt.open ? 6000 : opt.reload ? 15000 : 2600) }
   const up = (p: Partial<Data>) => setS(o => ({ ...o, ...p }))
   const act = (p: Partial<Data>, msg: string) => { hist.current.push(s); if (hist.current.length > 40) hist.current.shift(); setS(o => ({ ...o, ...p })); say(msg, { undo: true }) }
   const undo = () => { const prev = hist.current.pop(); if (prev) { setS(prev); say('Undone') } }
@@ -254,24 +265,31 @@ export default function App() {
   const curTrip: Trip | null = selTrip || [...s.trips].filter(t => t.start <= today).sort((a, b) => b.start.localeCompare(a.start))[0] || s.trips[0] || null
   const lid = s.dayLabels[sel] || null, lab = L(lid)
   const order = (it: Item) => SLOTS.findIndex(x => x[0] === it.slot)
-  const onDay = s.items.filter(i => i.date === sel).sort((a, b) => order(a) - order(b))
+  const dayMemo = useMemo(() => new Map<string, Item[]>(), [s.items, s.done, today])
+  const on = (x: string) => { let a = dayMemo.get(x); if (!a) dayMemo.set(x, a = itemsOn(s.items, x, today, s.done)); return a }
+  // Look a plan up by id. A repeating plan is always seen as one day's copy: the one asked for, or its next.
+  const itemOf = (id: string) => { const [b, x] = id.split('@'), i = s.items.find(z => z.id === b); return i && runs(i) ? copyOn(i, x || nextRun(i, today) || i.date!) : i }
+  const onDay = [...on(sel)].sort((a, b) => order(a) - order(b))
   const via = (i: Item) => [i.line, i.time].filter(Boolean).join(', ')
   const q = (it: Item) => (it.local || it.text) + (CITY.includes(it.label || '') && !it.local ? ', ' + (L(it.label)?.name || '') : '')
-  const dots = (date: string) => { const out: string[] = []; const dl = L(s.dayLabels[date]); if (dl) out.push(dl.color); s.items.filter(i => i.date === date).forEach(i => { const c = (L(i.label) || { color: '#6B7A8F' }).color; if (!out.includes(c)) out.push(c) }); return out.slice(0, 3) }
+  const dots = (date: string) => { const out: string[] = []; const dl = L(s.dayLabels[date]); if (dl) out.push(dl.color); on(date).forEach(i => { const c = (L(i.label) || { color: '#6B7A8F' }).color; if (!out.includes(c)) out.push(c) }); return out.slice(0, 3) }
   const mapsDir = (from: Item | null, to: Item) => 'https://www.google.com/maps/dir/?api=1' + (from ? '&origin=' + encodeURIComponent(q(from)) : '') + '&destination=' + encodeURIComponent(q(to)) + '&travelmode=transit'
   const amap = (it: Item) => 'https://uri.amap.com/search?keyword=' + encodeURIComponent(it.local || it.text) + '&city=' + encodeURIComponent(it.label === 'gz' ? '广州' : '深圳')
+  // Somewhere to go, as opposed to something to do: homework shouldn't come with directions.
+  const goes = (i: Item) => !!(i.local || i.line || CITY.includes(i.label || '') || MAINLAND.includes(i.label || '') || (i.date && tripOf(i.date) && !i.steps))
+  const stops = onDay.filter(goes)
   const directions = (it: Item) => {
     if (MAINLAND.includes(it.label || '')) return { url: amap(it), label: 'Open in Amap' }
-    const i = onDay.indexOf(it), prev = it.date === sel && i > 0 ? onDay[i - 1] : null
+    const i = stops.findIndex(x => x.id === it.id), prev = i > 0 ? stops[i - 1] : null
     return { url: mapsDir(prev, it), label: prev ? (prev.text.length > 20 ? 'Directions from the last stop' : `Directions from ${prev.text}`) : 'Directions from where you are' }
   }
   const bank = s.items.filter(i => i.date === null)
-  const nxt = sel === today ? onDay.find(i => !s.done[i.id]) : undefined
-  const routeOk = onDay.length >= 2 && !onDay.some(i => MAINLAND.includes(i.label || ''))
+  const left = onDay.filter(i => !s.done[i.id]), nxt = sel === today && left.length ? left.filter(i => i.slot === left[0].slot).sort((a, b) => (a.pri || 9) - (b.pri || 9))[0] : undefined // the first part of the day with something left, its most important plan first
+  const routeOk = stops.length >= 2 && !stops.some(i => MAINLAND.includes(i.label || ''))
   const routes: { label: string; url: string }[] = []
-  if (routeOk) for (let a = 0; a < onDay.length - 1; a += 4) {
-    const part = onDay.slice(a, a + 5)
-    routes.push({ label: onDay.length > 5 ? `Stops ${a + 1} to ${a + part.length}` : 'Open the route', url: 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(q(part[0])) + '&destination=' + encodeURIComponent(q(part[part.length - 1])) + (part.length > 2 ? '&waypoints=' + part.slice(1, -1).map(p => encodeURIComponent(q(p))).join('%7C') : '') + '&travelmode=walking' })
+  if (routeOk) for (let a = 0; a < stops.length - 1; a += 4) {
+    const part = stops.slice(a, a + 5)
+    routes.push({ label: stops.length > 5 ? `Stops ${a + 1} to ${a + part.length}` : 'Open the route', url: 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(q(part[0])) + '&destination=' + encodeURIComponent(q(part[part.length - 1])) + (part.length > 2 ? '&waypoints=' + part.slice(1, -1).map(p => encodeURIComponent(q(p))).join('%7C') : '') + '&travelmode=walking' })
   }
 
   // money
@@ -350,9 +368,10 @@ export default function App() {
   const [cy, cm] = ui.month.split('-').map(Number), firstDay = new Date(cy, cm - 1, 1), startIso = addD(iso(firstDay), -firstDay.getDay())
   const weeks = Math.ceil((firstDay.getDay() + new Date(cy, cm, 0).getDate()) / 7)
   const cells = Array.from({ length: weeks * 7 }, (_, k) => addD(startIso, k))
-  const tripStats = (t: Trip) => { let empty = 0, n = 0; for (let x = t.start; x <= t.end; x = addD(x, 1)) { n++; if (!s.items.some(i => i.date === x)) empty++ } return { empty, days: n, planned: s.items.filter(i => i.date && i.date >= t.start && i.date <= t.end).length } }
+  const tripStats = (t: Trip) => { let empty = 0, n = 0; for (let x = t.start; x <= t.end; x = addD(x, 1)) { n++; if (!s.items.some(i => i.date === x && !i.rep)) empty++ } return { empty, days: n, planned: s.items.filter(i => i.date && !i.rep && i.date >= t.start && i.date <= t.end).length } }
 
   /* ---------- actions ---------- */
+  const openRef = useRef((_x: string) => {}); openRef.current = x => { openExpense(); dd({ eDate: x }) }
   const openExpense = () => { dd({ amount: '', title: '', cat: d.cat && s.cats.some(c => c.id === d.cat) ? d.cat : (s.cats[0]?.id || ''), cur: dayCur(), eDate: sel, oneOff: false }); setSheet({ t: 'expense' }) }
   // The day's label picks the likely currency: HK dollars in Hong Kong, patacas in Macau, RMB on the mainland; otherwise the last one used.
   function dayCur(): Cur { const n = (lab?.name || '').toLowerCase(); return lid === 'hk' || /hong ?kong/.test(n) ? 'HKD' : /maca[uo]/.test(n) ? 'MOP' : lid === 'sz' || lid === 'gz' || /shenzhen|guangzhou|china|beijing|shanghai/.test(n) ? 'CNY' : d.cur }
@@ -369,38 +388,99 @@ export default function App() {
   const putOn = (b: Item, date: string, slot: string) => { setSheet(null); act({ items: [...s.items.filter(x => x.id !== b.id), { ...b, date, slot }] }, `Put on ${short(date)}, ${slotName(slot).toLowerCase()}`) }
   const place = (b: Item, slot: string) => putOn(b, sel, slot)
   // A day is finished once everything planned on it is done; it gets a postmark, and the trip's page in Calendar collects them.
-  const dayDone = (x: string, done = s.done) => { const its = s.items.filter(i => i.date === x); return its.length > 0 && its.every(i => done[i.id]) }
+  const dayDone = (x: string, done = s.done) => { const its = done === s.done ? on(x) : itemsOn(s.items, x, today, done); return its.length > 0 && its.every(i => done[i.id]) }
   const placeOf = (x: string) => L(s.dayLabels[x] || null)?.name || tripOf(x)?.name || 'Day done'
   const postmark = (x: string, waves = false) => <Postmark id={x + (waves ? 'w' : '')} place={placeOf(x)} date={[String(pd(x).getDate()), MON[pd(x).getMonth()].toUpperCase(), String(pd(x).getFullYear())]} waves={waves} />
   // Every finished plan puts a keepsake on the shelf. The shelf is worked out from what's done, so un-ticking takes it back.
-  const toggle = (id: string, after = '') => {
-    const done = { ...s.done }, on = !done[id], it = s.items.find(i => i.id === id), x = it?.date
-    if (on) done[id] = true; else delete done[id]
-    up({ done }); if (!on || !it || !x) return
+  const toggle = (id: string, after = '', from = s.done) => {
+    const done = { ...from }, on_ = !done[id], it = itemOf(id), x = it?.date
+    if (on_ && it?.rep && !it.of && x) { // counts from when it's done: leave a finished copy on today and move the plan on
+      const cp: Item = { ...it, id: uid(), date: today, src: it.id }; delete cp.rep; delete cp.alerts
+      const nx = afterDone(it, today), i = s.items.findIndex(z => z.id === id), items = [...s.items]
+      items.splice(i, 1, ...(nx ? [cp, { ...it, date: nx }] : [cp])); act({ items, done: { ...rekey(done, id, cp.id), [cp.id]: true } }, '')
+      hop(); say(nx ? `Done. Next time: ${short(nx)}.` : 'Done, and that was the last one.', { undo: true, keep: cp }); return
+    }
+    if (on_) done[id] = true; else delete done[id]
+    up({ done }); if (!on_ || !it || !x) return
     hop(); say(dayDone(x, done) ? `${keepName(keepFor(it))} for your shelf. That’s all of ${short(x)} done!` : `${keepName(keepFor(it))} for your shelf.${after}`, { keep: it })
   }
+  const stepDone = (it: Item, x: Step) => !!s.done[`${it.id}#${x.id}`]
+  const tickStep = (it: Item, x: Step) => { // the last step finishes the plan
+    const k = `${it.id}#${x.id}`, done = { ...s.done }; if (done[k]) delete done[k]; else done[k] = true
+    if (done[k] && it.date && !done[it.id] && it.steps!.every(z => done[`${it.id}#${z.id}`])) toggle(it.id, '', done); else up({ done })
+  }
+  const setBase = (it: Item, f: (i: Item) => Item) => s.items.map(i => i.id === (it.of || it.id) ? f(i) : i)
+  const skipDay = (it: Item) => { act({ items: setBase(it, i => ({ ...i, rep: { ...i.rep!, skip: [...(i.rep!.skip || []), it.date!] } })) }, `Skipped ${short(it.date!)}`); setSheet(null) }
   const kindOf = (w: 'a' | 'b') => s.buds[w] as BuddyKind
   const isOver = (w: 'a' | 'b') => standing(s.expenses, w, today).some(x => x.over)
   const hr = new Date().getHours(), asleep = hr >= 23 || hr < 6
   const moodOn = (w: 'a' | 'b', x: string): Mood => cheer || dayDone(x) ? 'dance' : x !== today ? 'idle' : isOver(w) ? 'worried' : asleep ? 'sleep' : 'idle'
-  const face = (w: 'a' | 'b', size = 28) => <Buddy kind={kindOf(w)} who={w} size={size} head />
-  const openEdit = (it: Item) => { setEd({ ...it }); setSheet({ t: 'edit', id: it.id }) }
+  const wearOf = (w: 'a' | 'b') => s.purse.wear[w] || undefined
+  const face = (w: 'a' | 'b', size = 28) => <Buddy kind={kindOf(w)} who={w} size={size} head wear={wearOf(w)} />
+  const fresh_ = () => { setStepText(''); setTagText('') }
+  const openEdit = (it: Item) => { setEd({ ...(it.of ? s.items.find(z => z.id === it.of)! : it) }); fresh_(); setSheet({ t: 'edit', id: it.id }) }
+  // Changing one day of a repeating plan: it becomes a plan of its own (`of` says which copy it replaces) once it's saved.
+  const editOne = (it: Item) => { const e: Item = { ...it, id: uid(), of: it.id }; delete e.rep; setEd(e); fresh_(); setSheet({ t: 'edit', id: it.id }) }
   const saveEdit = () => {
     if (!ed) return; const text = ed.text.trim(); if (!text) { say('Give it a name first'); return }
-    const dated = !!ed.date && isDate(ed.date)
-    const next = { ...ed, text: text.slice(0, 200), date: dated ? ed.date : null, slot: dated ? (ed.slot || 'am') : null, line: ed.line.trim(), time: ed.time.trim(), note: ed.note.trim(), local: ed.local.trim() }
+    const dated = !!ed.date && isDate(ed.date), { of, steps, pri, tags, alerts, rep, src, ...e } = ed
+    const more = extras({ steps: [...(steps || []), ...lines(stepText)], pri, tags: [...(tags || []), ...(tagText.trim() ? [tagText] : [])], alerts, src, rep: rep && dated && rep.unit === 'week' && rep.from === 'date' && !rep.days?.length ? { ...rep, days: [pd(ed.date!).getDay()] } : rep }, dated, uid)
+    const next: Item = { ...e, text: text.slice(0, 200), date: dated ? ed.date : null, slot: dated ? (ed.slot || 'am') : null, line: ed.line.trim(), time: ed.time.trim(), note: ed.note.trim(), local: ed.local.trim(), ...more }
+    if (runs(next) && !nextRun(next, next.date!)) { say('With that end date it never comes up'); return }
     const was = s.items.find(i => i.id === ed.id), moved = !was || was.date !== next.date || was.slot !== next.slot // a moved plan goes last in its new place
-    up({ items: moved ? [...s.items.filter(i => i.id !== ed.id), next] : s.items.map(i => i.id === ed.id ? next : i) }); setSheet(null); say('Saved')
+    const [base, day] = (of || (sheet?.t === 'edit' ? sheet.id : '')).split('@')
+    let done = s.done, items = s.items
+    if (of) { done = rekey(done, of, next.id); items = items.map(i => i.id === base ? { ...i, rep: { ...i.rep!, skip: [...(i.rep!.skip || []), day] } } : i) }
+    else if (was && !runs(was) && runs(next) && was.date) done = rekey(done, was.id, `${was.id}@${was.date}`)
+    else if (was && runs(was) && !runs(next)) done = rekey(done, `${was.id}@${day || next.date}`, was.id)
+    up({ done, items: moved ? [...items.filter(i => i.id !== ed.id), next] : items.map(i => i.id === ed.id ? next : i) })
+    const key = (i?: Item) => JSON.stringify([i?.alerts, i?.rep, i?.date])
+    if (next.alerts && next.date && key(was) !== key(next)) { setSheet({ t: 'detail', id: next.id }); say('Saved. Add it to your calendar so your phone rings.') } else { setSheet(null); say('Saved') }
   }
+  // One step per line, so a list can be pasted from notes, with or without its bullets.
+  const lines = (v: string): Step[] => v.split(/\n+/).map(x => x.replace(/^\s*(?:[-*•‣▪]|\[[ xX]?\]|\d+[.)])\s+/, '').trim()).filter(Boolean).map(text => ({ id: uid(), text: text.slice(0, 200) }))
+
+  /* ---------- reminders ---------- */
+  // They show here while the app is open. A web app can't ring the phone once it's closed, so each can be handed to the phone's calendar.
+  const { due, next: nextAlert } = reminders(s.items, s.done, today, Date.now(), seen)
+  const gotIt = (keys: string[], dates: string[]) => { const n = { ...seen }; keys.forEach((k, i) => { n[k] = dates[i] }); setSeen(n); try { localStorage.setItem(SEEN, JSON.stringify(n)) } catch { /* it will show again */ } }
+  const dueText = (i: Item) => i.date === today || (i.date! < today) ? 'today' : i.date === addD(today, 1) ? 'tomorrow' : short(i.date!)
+  const rang = useRef<Set<string> | null>(null), dueRef = useRef(due); dueRef.current = due
+  useEffect(() => {
+    if (nextAlert === null) return
+    const wait = setTimeout(() => wake(n => n + 1), Math.min(nextAlert - Date.now() + 200, 3e7)); return () => clearTimeout(wait)
+  }, [nextAlert])
+  const newly = due.map(x => x.key).join()
+  useEffect(() => { // what was already waiting when the app opened is on the day page; only pop up for ones that go off while it's open
+    if (!rang.current) { rang.current = new Set(newly.split(',')); return }
+    for (const x of dueRef.current.filter(z => !rang.current!.has(z.key))) {
+      rang.current.add(x.key); const text = `${x.item.text}, ${dueText(x.item)}`; say(`Reminder: ${text}`, { open: x.item.id })
+      if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification(x.item.text, { body: `${dueText(x.item)[0].toUpperCase()}${dueText(x.item).slice(1)}, ${slotName(x.item.slot).toLowerCase()}`, tag: x.key, icon: './icons/icon-192.png' })).catch(() => {})
+    }
+  }, [newly])
+  const toCalendar = (list_: Item[]) => {
+    const n = list_.reduce((k, i) => k + i.alerts!.length, 0)
+    deliver(new File([calendarFile(list_, today)], 'planner-reminders.ics', { type: 'text/calendar' }), 'Planner reminders', 'Sent to your calendar', `Saved ${n} reminder${n === 1 ? '' : 's'}. Open the file to add ${n === 1 ? 'it' : 'them'} to your calendar.`)
+  }
+  const withAlerts = s.items.filter(i => i.alerts?.length && i.date && (runs(i) ? nextRun(i, today) : i.rep || (i.date >= today && !s.done[i.id])))
+  const allTags = [...s.items.reduce((m, i) => { for (const x of i.tags || []) if (!m.has(x.toLowerCase())) m.set(x.toLowerCase(), x); return m }, new Map<string, string>()).values()].sort((a, b) => a.localeCompare(b))
+  const meta = (it: Item) => { const n = it.steps?.length || 0; if (!n && !it.pri && !it.rep && !it.alerts && !it.tags) return null; return (
+    <span className="meta">
+      {!!it.pri && <span className={'pri p' + it.pri}><Ic k="flag" />{PRI[it.pri]}</span>}
+      {n > 0 && <span><Ic k="steps" />{it.steps!.filter(x => stepDone(it, x)).length} of {n}</span>}
+      {it.rep && <span><Ic k="repeat" />{ruleText(it.of ? s.items.find(z => z.id === it.of)! : it, sheet?.t !== 'detail')}</span>}
+      {!!it.alerts && <span><Ic k="bell" />{it.alerts.length > 1 ? `${it.alerts.length} reminders` : clock(it.alerts[0].at)}</span>}
+      {it.tags?.map(x => <span key={x} className="hash">#{x}</span>)}
+    </span>) }
   const copyPlan = () => {
     const t = curTrip, from = t ? t.start : sel, to = t ? t.end : sel
-    const one = (i: Item, p: string) => { const o = [`${p}- ${i.text}${L(i.label) ? ` (${L(i.label)!.name})` : ''}${s.done[i.id] ? ' [done]' : ''}`]; if (via(i)) o.push(`${p}  Getting there: ${via(i)}`); if (i.note) o.push(`${p}  Notes: ${i.note.replace(/\s*\n+\s*/g, ' / ')}`); return o }
+    const one = (i: Item, p: string) => { const o = [`${p}- ${i.text}${L(i.label) ? ` (${L(i.label)!.name})` : ''}${s.done[i.id] ? ' [done]' : ''}`]; if (via(i)) o.push(`${p}  Getting there: ${via(i)}`); for (const x of i.steps || []) o.push(`${p}  [${s.done[`${i.id}#${x.id}`] ? 'x' : ' '}] ${x.text}`); if (i.note) o.push(`${p}  Notes: ${i.note.replace(/\s*\n+\s*/g, ' / ')}`); return o }
     const out = [t ? `${t.name}, ${long(t.start)} to ${long(t.end)}` : long(sel)]
     for (let x = from; x <= to; x = addD(x, 1)) {
       out.push('', long(x) + (L(s.dayLabels[x]) ? `, ${L(s.dayLabels[x])!.name}` : ''))
       for (const b of s.bookings.filter(b => b.date === x)) out.push(`  ${b.kind}: ${b.title}${b.time ? ', ' + b.time : ''}${b.code ? ', booking ' + b.code : ''}`)
       let any = false
-      for (const [k, l] of SLOTS) { const its = s.items.filter(i => i.date === x && i.slot === k); if (its.length) { any = true; out.push(`  ${l}`); for (const i of its) out.push(...one(i, '    ')) } }
+      for (const [k, l] of SLOTS) { const its = on(x).filter(i => i.slot === k); if (its.length) { any = true; out.push(`  ${l}`); for (const i of its) out.push(...one(i, '    ')) } }
       if (!any) out.push('  Nothing planned')
     }
     const bank = s.items.filter(i => !i.date); if (bank.length) { out.push('', 'Ideas not on a day yet'); for (const i of bank) out.push(...one(i, '  ')) }
@@ -450,9 +530,10 @@ export default function App() {
     then(ids); if (bad) say('A photo couldn’t be saved. The phone may be out of space.'); else setToast(null)
   }
   const moveItem = (id: string, slot: string, before: string | null) => setS(o => {
-    const it = o.items.find(i => i.id === id); if (!it || before === id) return o
-    const rest = o.items.filter(i => i.id !== id), at = before ? rest.findIndex(i => i.id === before) : -1
-    rest.splice(at < 0 ? rest.length : at, 0, { ...it, slot }); return { ...o, items: rest }
+    const [base, x] = id.split('@'), to = before?.split('@')[0] || null, was = o.items.find(i => i.id === base); if (!was || to === base) return o
+    const it = x && was.rep ? { ...was, rep: { ...was.rep, at: { ...was.rep.at, [x]: slot } } } : { ...was, slot } // another part of the day, on this date only
+    const rest = o.items.filter(i => i.id !== base), at = to ? rest.findIndex(i => i.id === to) : -1
+    rest.splice(at < 0 ? rest.length : at, 0, it); return { ...o, items: rest }
   })
 
   /* ---------- the header ---------- */
@@ -460,7 +541,7 @@ export default function App() {
     if (!wide && ui.view === 'cal') return [String(cy), MONL[cm - 1]]
     if (!wide && ui.view === 'money') return [`${nA} and ${nB}`, 'Money']
     if (!wide && ui.view === 'ideas') return [`${bank.length} not on a day yet`, 'Ideas']
-    if (!wide && ui.view === 'play') return [`${bank.length} idea${bank.length === 1 ? '' : 's'} without a day`, 'Play']
+    if (!wide && ui.view === 'play') { const n = pointsIn(s.purse); return [`${n} point${n === 1 ? '' : 's'}, ${bank.length} idea${bank.length === 1 ? '' : 's'}`, 'Play'] }
     if (!wide && ui.view === 'journal') return [`${s.journal.length} entr${s.journal.length === 1 ? 'y' : 'ies'}`, 'Journal']
     return [`${(selTrip && !wide ? MON : MONL)[selD.getMonth()]} ${selD.getFullYear()}${selTrip ? `, ${selTrip.name} day ${Math.round((+selD - +pd(selTrip.start)) / 864e5) + 1}` : ''}`, `${WD[selD.getDay()]} ${selD.getDate()}${compact ? ' ' + MON[selD.getMonth()] : ''}`]
   }
@@ -480,7 +561,7 @@ export default function App() {
         </div>
       </div>
       {(ui.view === 'day' || wide) && <div className="strip" ref={strip}>
-        {Array.from({ length: 43 }, (_, k) => addD(sel, k - 21)).map(x => { const xd = pd(x), planned = s.items.some(i => i.date === x); return (
+        {Array.from({ length: 43 }, (_, k) => addD(sel, k - 21)).map(x => { const xd = pd(x), planned = on(x).length > 0; return (
           <button key={x} className={'pip' + (tripOf(x) ? ' in-trip' : '')} aria-current={x === sel ? 'date' : undefined} aria-label={`${long(x)}${planned ? ', has plans' : ''}`} onClick={() => goDay(x)}>
             <span className="pip-wd">{xd.getDate() === 1 ? MON[xd.getMonth()] : WD[xd.getDay()]}</span>
             <span className="pip-n">{xd.getDate()}</span>
@@ -491,6 +572,25 @@ export default function App() {
     </header>
   )
 
+  const choose = <T extends string>(cur: T, opts: [T, string][], set: (v: T) => void, label: string) => (
+    <div className="seg" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} aria-pressed={cur === v} onClick={() => set(v)}>{l}</button>)}</div>)
+
+  /* ---------- points: each finished day, for each of you who kept to the day budget ---------- */
+  const points = pointsIn(s.purse), dayBudget = !!(s.budgets.day?.a || s.budgets.day?.b), couponsLeft = s.purse.prizes.filter(x => x.kind === 'coupon' && !x.used), outfits = s.purse.prizes.filter(x => x.kind === 'wear')
+  const toCollect: { x: string; ok: ('a' | 'b')[]; logged: boolean }[] = []
+  if (dayBudget) for (let x = [s.purse.since, addD(today, -14)].sort()[1]; x < today; x = addD(x, 1)) { if (x in s.purse.got) continue
+    const ok = (['a', 'b'] as const).filter(w => { const z = standing(s.expenses, w, x)[0]; return z.budget > 0 && !z.over }); const logged = s.expenses.some(e => !e.settle && e.date === x); if (ok.length && (logged || x >= addD(today, -3))) toCollect.push({ x, ok, logged }) } // a day with nothing logged is only asked about while it's easy to remember
+  const collect = (rows: typeof toCollect) => { const got = { ...s.purse.got }; let n = 0; for (const c of rows) { got[c.x] = c.ok.length * DAY_POINTS; n += got[c.x] } up({ purse: { ...s.purse, got } }); hop(); say(`${n} points for sticking to your budget`); setPmode('prizes') }
+  const turnPrize = () => {
+    const p = points >= TURN_COST && !won ? drawPrize(s.purse) : null; if (!p) return
+    const prize: Prize = { id: uid(), ...p, who: turner || me, date: today, cost: TURN_COST }
+    setWon(p.kind === 'coupon' ? '#e79a9f' : ['', '#6495c8', '#a38fd2', '#f4c767'][WEARS[p.what].rare]); try { navigator.vibrate?.([25, 90, 25, 90, 40]) } catch { /* it's only a buzz */ }
+    ft.current = setTimeout(() => { setWon(null); setS(o => ({ ...o, purse: { ...o.purse, prizes: [...o.purse.prizes, prize] } })); hop(); setSheet({ t: 'prize', id: prize.id }) }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 1800)
+  }
+  const wearIt = (w: 'a' | 'b', k: string) => { up({ purse: { ...s.purse, wear: { ...s.purse.wear, [w]: k } } }); hop() }
+  const useCoupon = (p: Prize) => act({ purse: { ...s.purse, prizes: s.purse.prizes.map(x => x.id === p.id ? { ...x, used: today } : x) } }, `Used: ${p.what}`)
+  const coupon = (p: Prize) => <div key={p.id} className="coupon"><span className="coupon-f">{face(p.who, 34)}</span><span className="grow"><span className="pen">{p.what}</span><span className="mute small">{isYou(who(p.who)) ? 'Yours' : poss(who(p.who))}, won {short(p.date)}</span></span><button className="btn small-b" aria-label={`Use: ${p.what}`} onClick={() => useCoupon(p)}>Use</button></div>
+
   /* ---------- Day ---------- */
   const sky = sel === today ? skyAt(new Date().getHours()) : dark ? 'night' : 'day'
   const soon = [...s.trips].filter(t => t.start > today).sort((a, b) => a.start.localeCompare(b.start))[0], soonIn = soon ? Math.round((+pd(soon.start) - +pd(today)) / 864e5) : 0
@@ -498,7 +598,7 @@ export default function App() {
     <section className="sheet" aria-label={`Plan for ${long(sel)}`} onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
       onTouchEnd={e => { const dx = e.changedTouches[0].clientX - touch.current.x, dy = e.changedTouches[0].clientY - touch.current.y; if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) goDay(addD(sel, dx < 0 ? 1 : -1)) }}>
       <div className={'scene-box sky-' + sky}>
-        <Scene kind={sceneFor(lab?.name || '')} sky={sky} pair={{ a: kindOf('a'), b: kindOf('b'), ma: moodOn('a', sel), mb: moodOn('b', sel) }} />
+        <Scene kind={sceneFor(lab?.name || '')} sky={sky} pair={{ a: kindOf('a'), b: kindOf('b'), ma: moodOn('a', sel), mb: moodOn('b', sel), wa: wearOf('a'), wb: wearOf('b') }} />
         <button className="crew-btn" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }} />
         {dayDone(sel) ? <span key={sel} className="scene-mark">{postmark(sel, true)}<span className="vh">{short(sel)} is finished</span></span>
           : sel === today && soon && <button className="luggage" onClick={() => goDay(soon.start)}><b>{soonIn}</b><span>{soonIn === 1 ? 'day' : 'days'} to<br />{soon.name}</span></button>}
@@ -510,15 +610,18 @@ export default function App() {
         <span className="mute">{onDay.length ? `${onDay.filter(i => s.done[i.id]).length} of ${onDay.length} done` : 'Nothing planned yet'}</span>
       </div>
 
+      {sel === today && due.length > 0 && <section className="due" aria-label="Reminders"><h2 className="plain"><Ic k="bell" size={18} />Reminders</h2>
+        {due.map(x => <div key={x.key} className="due-row"><button className="line-main" onClick={() => setSheet({ t: 'detail', id: x.item.id })}><span className="pen">{x.item.text}</span><span className="small">{dueText(x.item)[0].toUpperCase() + dueText(x.item).slice(1)}, {slotName(x.item.slot).toLowerCase()}</span></button><button className="btn small-b" aria-label={`Got it: ${x.item.text}`} onClick={() => gotIt([x.key], [x.item.date!])}>Got it</button></div>)}</section>}
+
       {sel === today && overs.length > 0 && <button className="alert" onClick={() => setUi(u => ({ ...u, view: 'money' }))}><Warn /><span>{overText(me, overs)}</span></button>}
 
       {nxt && (() => { const dr = directions(nxt); return (
         <div className="next">
           <p className="next-k">Up next this {slotName(nxt.slot).toLowerCase()}</p>
           <p className="next-t">{nxt.text}</p>
-          {via(nxt) && <p className="next-v">{via(nxt)}</p>}
+          {via(nxt) && <p className="next-v">{via(nxt)}</p>}{meta(nxt)}
           <div className="row-btns">
-            <a className="btn primary" href={dr.url} target="_blank" rel="noopener">{dr.label}</a>
+            {goes(nxt) ? <a className="btn primary" href={dr.url} target="_blank" rel="noopener">{dr.label}</a> : !!nxt.steps && <button className="btn primary" onClick={() => setSheet({ t: 'detail', id: nxt.id })}>Open checklist</button>}
             <button className="btn" onClick={() => { toggle(nxt.id, ' On to the next one.') }}>Mark done</button>
           </div>
         </div>) })()}
@@ -541,6 +644,7 @@ export default function App() {
               <button className="line-main" onClick={() => setSheet({ t: 'detail', id: it.id })}>
                 <span className="pen line-t">{it.text}</span>
                 {via(it) && <span className="line-v">{via(it)}</span>}
+                {meta(it)}
                 {twin && <span className="flag">Also in the {slotName(twin.slot).toLowerCase()}. Duplicate?</span>}
               </button>
               {done && <span className="line-keep" title={keepName(keepFor(it))}><Keep k={keepFor(it)} id={it.id} size={30} /></span>}
@@ -553,7 +657,7 @@ export default function App() {
 
       {routeOk && <div className="route">
         <h2 className="plain">Walk the day in Google Maps</h2>
-        <p className="mute small">{onDay.length} stops in order{onDay.length > 5 ? ', in parts, because a phone link takes 5 stops at most' : ''}. For the MTR or a bus, open a stop and use its directions.</p>
+        <p className="mute small">{stops.length} stops in order{stops.length > 5 ? ', in parts, because a phone link takes 5 stops at most' : ''}. For the MTR or a bus, open a stop and use its directions.</p>
         <div className="row-btns">{routes.map(r => <a key={r.label} className="btn" href={r.url} target="_blank" rel="noopener">{r.label}</a>)}</div>
       </div>}
 
@@ -599,7 +703,7 @@ export default function App() {
   const moneyView = (
     <section className="bill" aria-label="Money">
       <section className={'stand' + (overs.length ? ' bad' : '')} aria-label="Your budgets now">
-        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{(['a', 'b'] as const).map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? '#454b66' : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
+        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{(['a', 'b'] as const).map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? '#454b66' : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} wear={wearOf(w)} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
         {overs.length > 0 && <p className="stand-h"><Warn size={20} />{isYou(who(me)) ? 'You’re over budget' : `${who(me)} is over budget`}</p>}
         {anyBudget ? <>
           {now.map(x => { const k = (x.key.startsWith('trip:') ? 'trip' : x.key) as Data['period']; return (
@@ -608,6 +712,7 @@ export default function App() {
               <span className="meter-b" aria-hidden="true"><i style={{ width: `${x.budget ? Math.min(100, x.spent / x.budget * 100) : 0}%` }} /></span>
               <span className="mute small">{fd(x.spent)}{x.budget ? ` of ${fd(x.budget)}` : ' spent'}</span>
             </button>) })}
+          {dayBudget && <button className="earn" onClick={() => { setPmode('prizes'); setUi(u => ({ ...u, view: 'play' })) }}><Coin size={20} /><span>{toCollect.length ? 'You have points to collect' : `Stay within today’s budget for ${DAY_POINTS} points each`}</span></button>}
           <button className="link" onClick={openBudgets}>Edit budgets</button></>
         : <><p className="pen">Set a budget for each day, week and month</p><p className="mute small">The app warns you in red as soon as you go over, and before you save the expense that does it.</p><button className="btn full" onClick={openBudgets}>Set budgets</button></>}
       </section>
@@ -675,7 +780,11 @@ export default function App() {
   )
 
   /* ---------- Journal ---------- */
-  const keeps = s.items.filter(i => i.date && s.done[i.id]).sort((x, y) => y.date!.localeCompare(x.date!))
+  const kept = new Map<string, { i: Item; n: number }>() // a repeating plan gives one keepsake, with a count
+  const keep_ = (k: string, i: Item) => { const o = kept.get(k); kept.set(k, { i: !o || i.date! > o.i.date! ? i : o.i, n: (o?.n || 0) + 1 }) }
+  const copies = Object.keys(s.done).filter(k => k.includes('@') && !k.includes('#'))
+  for (const i of s.items) if (runs(i)) copies.forEach(k => { if (k.startsWith(i.id + '@')) keep_(i.id, copyOn(i, k.split('@')[1])) }); else if (i.date && s.done[i.id]) keep_(i.src || i.id, i)
+  const keeps = [...kept.values()].map(x => x.i).sort((x, y) => y.date!.localeCompare(x.date!)), timesOf = (i: Item) => kept.get(i.of || i.src || i.id)?.n || 1
   const journalView = (
     <section className="journal" aria-label="Journal">
       <button className="btn primary full" onClick={() => setSheet({ t: 'journal' })}>{hasDraft ? 'Finish writing about' : 'Write about'} {short(sel)}</button>
@@ -695,13 +804,15 @@ export default function App() {
   )
 
   /* ---------- Ideas ---------- */
-  const has = (i: Item, words: string[]) => { const hay = `${i.text} ${L(i.label)?.name || ''} ${i.line} ${i.note} ${i.local}`.toLowerCase(); return words.every(x => hay.includes(x)) }
+  const has = (i: Item, words: string[]) => { const hay = `${i.text} ${L(i.label)?.name || ''} ${i.line} ${i.note} ${i.local} ${(i.tags || []).map(x => '#' + x).join(' ')} ${(i.steps || []).map(x => x.text).join(' ')}`.toLowerCase(); return words.every(x => hay.includes(x)) }
   const words = iq.toLowerCase().split(/\s+/).filter(Boolean)
   const labelled = (k: string) => bank.filter(i => (L(i.label)?.id || '') === k)
   const filters: [string, string, number][] = [['all', 'All', bank.length], ...s.labels.map(l => [l.id, l.name, labelled(l.id).length] as [string, string, number]), ['', 'No label', labelled('').length]]
   const ilNow = filters.some(([k, , n]) => k === il && n) ? il : 'all'
-  const shown = (ilNow === 'all' ? bank : labelled(ilNow)).filter(i => has(i, words))
-  const onDays = words.length ? s.items.filter(i => i.date && has(i, words)).sort((a, b) => a.date!.localeCompare(b.date!)) : []
+  const tagged = (i: Item, k: string) => k === '!' ? i.pri === 1 : !!i.tags?.some(x => x.toLowerCase() === k.toLowerCase()), openPlan = (i: Item) => !s.done[i.id] && !(runs(i) && !nextRun(i, today))
+  const tagChips: [string, string, number][] = ([['!', 'High priority'], ...allTags.map(x => [x, '#' + x])] as [string, string][]).map(([k, n]) => [k, n, s.items.filter(i => openPlan(i) && tagged(i, k)).length] as [string, string, number]).filter(x => x[2]), tfNow = tagChips.some(x => x[0] === tf) ? tf : ''
+  const shown = (ilNow === 'all' ? bank : labelled(ilNow)).filter(i => has(i, words) && (!tfNow || tagged(i, tfNow)))
+  const onDays = words.length || tfNow ? s.items.filter(i => i.date && has(i, words) && (!tfNow || (tagged(i, tfNow) && openPlan(i)))).map(i => runs(i) ? itemOf(i.id)! : i).sort((a, b) => a.date!.localeCompare(b.date!)) : []
   const addIdea = () => {
     const text = inew.trim().slice(0, 200); if (!text) return
     const low = text.toLowerCase(), named = s.labels.find(l => l.name.trim() && low.includes(l.name.trim().toLowerCase()))
@@ -720,7 +831,7 @@ export default function App() {
       <span className="grow"><span className="pen">{i.text}</span>
         {i.date && <span className="small">{short(i.date)}, {slotName(i.slot).toLowerCase()}</span>}
         {via(i) && <span className="mute small">{via(i)}</span>}
-        {i.note && <span className="mute small idea-note">{i.note}</span>}</span>
+        {i.note && <span className="mute small idea-note">{i.note}</span>}{meta(i)}</span>
       {l && <span className="tag" style={{ borderColor: l.color }}>{l.tag}</span>}
     </button>) }
   const ideasView = (
@@ -730,9 +841,10 @@ export default function App() {
         <label className="vh" htmlFor="newidea">New idea</label><input id="newidea" value={inew} placeholder="Add an idea, no day needed" enterKeyHint="done" autoComplete="off" onChange={e => setInew(e.target.value)} />
         <button className="btn primary" type="submit">Add</button>
       </form>
-      {bank.length > 0 || words.length ? <>
+      {bank.length > 0 || words.length || tagChips.length ? <>
         <label className="vh" htmlFor="findidea">Search ideas and plans</label><input id="findidea" type="search" value={iq} placeholder="Search names and notes" onChange={e => setIq(e.target.value)} />
         <div className="chips" role="group" aria-label="Show ideas for">{filters.filter(([k, , n]) => k === 'all' || n).map(([k, name, n]) => { const c = L(k)?.color || 'var(--mute)'; return <button key={k || 'none'} aria-pressed={ilNow === k} onClick={() => setIl(k)} style={{ borderColor: k === 'all' ? 'var(--pri)' : c, ...(ilNow === k ? { background: `color-mix(in srgb, ${k === 'all' ? 'var(--pri)' : c} 24%, var(--card))` } : {}) }}>{name} {n}</button> })}</div>
+        {tagChips.length > 0 && <div className="chips tags-row" role="group" aria-label="Show by tag or priority">{tagChips.map(([k, n, c]) => <button key={k} aria-pressed={tfNow === k} className={k === '!' ? 'hi' : ''} onClick={() => setTf(tfNow === k ? '' : k)}>{k === '!' && <Ic k="flag" />}{n} {c}</button>)}</div>}
         <div className="idea-list">{shown.map(ideaCard)}</div>
         {!shown.length && !onDays.length && <p className="mute">{words.length ? `Nothing matches “${iq.trim()}”.` : 'Nothing here.'}</p>}
         {!!onDays.length && <><h3 className="date-h">Already on a day, {onDays.length}</h3><div className="idea-list">{onDays.map(ideaCard)}</div></>}
@@ -744,7 +856,7 @@ export default function App() {
   // A day's city, or the last one before it in the same trip, so an idea can be offered a free day near where it is.
   const cityOn = (x: string) => { const tr = tripOf(x); for (let d = x; tr ? d >= tr.start : d === x; d = addD(d, -1)) if (s.dayLabels[d]) return s.dayLabels[d]; return null }
   const playTrip = [selTrip, curTrip, soon].find(x => x && x.end >= today) || null
-  const freeDays = playTrip ? Array.from({ length: tripStats(playTrip).days }, (_, k) => addD(playTrip.start, k)).filter(x => x >= today && !s.items.some(i => i.date === x)) : []
+  const freeDays = playTrip ? Array.from({ length: tripStats(playTrip).days }, (_, k) => addD(playTrip.start, k)).filter(x => x >= today && !s.items.some(i => i.date === x && !i.rep)) : []
   const freeFor = (i: Item) => { const fits = freeDays.filter(x => !i.label || cityOn(x) === i.label); return fits.includes(sel) ? sel : fits[0] || null }
   const capNow = capL !== 'all' && labelled(capL).length ? capL : 'all', pool = capNow === 'all' ? bank : labelled(capNow)
   const colorOf = (i: Item) => tintOf(i.id) // a mix, so a machine full of one city is still cheerful
@@ -756,19 +868,35 @@ export default function App() {
   }
   const turnRef = useRef(turn); turnRef.current = turn
   const oldPages = s.journal.length + Object.values(drafts).filter(x => x.text.trim() || x.photos.length).length
+  const mode = pmode || (toCollect.length || points >= TURN_COST ? 'prizes' : 'ideas'), pairNow = { a: kindOf('a'), b: kindOf('b'), ma: (cheer ? 'dance' : 'idle') as Mood, mb: (cheer ? 'dance' : 'idle') as Mood, wa: wearOf('a'), wb: wearOf('b') }
   const playView = (
     <section className="play" aria-label="Play">
       <div className="play-m">
         {wide && <h2 className="plain">Capsule machine</h2>}
+        {toCollect.length > 0 && <section className="collect" aria-label="Points to collect"><h3 className="pen"><Coin size={20} />Within budget</h3>
+          {toCollect.filter(c => c.logged).map(c => <p key={c.x} className="collect-row"><span className="grow">{short(c.x)}</span>{c.ok.map(w => <span key={w}>{face(w, 26)}</span>)}<b>+{c.ok.length * DAY_POINTS}</b></p>)}
+          {toCollect.some(c => c.logged) && <button className="btn primary full" onClick={() => collect(toCollect.filter(c => c.logged))}>Collect {toCollect.filter(c => c.logged).reduce((n, c) => n + c.ok.length * DAY_POINTS, 0)} points</button>}
+          {toCollect.filter(c => !c.logged).slice(-1).map(c => <div key={c.x} className="collect-q"><p className="small">Nothing logged {c.x === addD(today, -1) ? 'yesterday' : `on ${short(c.x)}`}. Did you really spend nothing?</p><div className="two"><button className="btn small-b" onClick={() => collect([c])}>Yes, +{c.ok.length * DAY_POINTS}</button><button className="btn small-b" onClick={() => { goDay(c.x); setTimeout(() => openRef.current(c.x), 60) }}>Log spending</button></div></div>)}
+        </section>}
+        {choose(mode, [['ideas', 'Ideas'], ['prizes', 'Prizes']], v => setPmode(v), 'What is in the machine')}
+        {mode === 'prizes' ? <>
+        <div className="points"><Coin size={34} /><b>{points}</b><span className="grow"><span className="pen">point{points === 1 ? '' : 's'}</span><span className="mute small">{dayBudget ? `${DAY_POINTS} a day for each of you who stays within budget` : 'Set a day budget to start earning'}</span></span>{!dayBudget && <button className="btn small-b" onClick={openBudgets}>Set it</button>}</div>
+        {choose(turner || me, [['a', nA], ['b', nB]], v => setTurner(v), 'Who is turning')}
+        <button className="machine-b" tabIndex={-1} aria-hidden="true" onClick={turnPrize}><Machine prizes colors={MIX} out={won} pair={pairNow} /></button>
+        <button className="btn primary full" onClick={turnPrize} disabled={!!won || points < TURN_COST}>{won ? 'Here it comes' : points < TURN_COST ? `${TURN_COST - points} more points for a turn` : `Turn for ${TURN_COST} points`}</button>
+        <button className="link center-l" onClick={() => setSheet({ t: 'wins' })}>What you can win, {outfits.length} of {Object.keys(WEARS).length} outfits so far</button>
+        {couponsLeft.length > 0 && <div className="coupons"><h3 className="pen">Coupons to use</h3>{[...couponsLeft].reverse().map(coupon)}</div>}
+        </> : <>
         {filters.filter(([k, , n]) => k !== 'all' && n).length > 1 && <div className="chips" role="group" aria-label="Which ideas are in the machine">{filters.filter(([k, , n]) => k === 'all' || n).map(([k, name, n]) => { const c = k === 'all' ? 'var(--pri)' : L(k)?.color || 'var(--mute)'; return <button key={k || 'none'} aria-pressed={capNow === k} disabled={!!falling} onClick={() => setCapL(k)} style={{ borderColor: c, ...(capNow === k ? { background: `color-mix(in srgb, ${c} 24%, var(--card))` } : {}) }}>{name} {n}</button> })}</div>}
-        <button className="machine-b" tabIndex={-1} aria-hidden="true" onClick={turn}><Machine colors={pool.map(colorOf)} out={falling ? colorOf(falling) : null} pair={{ a: kindOf('a'), b: kindOf('b'), ma: cheer ? 'dance' : 'idle', mb: cheer ? 'dance' : 'idle' }} /></button>
+        <button className="machine-b" tabIndex={-1} aria-hidden="true" onClick={turn}><Machine colors={pool.map(colorOf)} out={falling ? colorOf(falling) : null} pair={pairNow} /></button>
         {pool.length ? <button className="btn primary full" onClick={turn} disabled={!!falling}>{falling ? 'Here it comes' : 'Turn the handle'}</button>
           : <><p className="center-t">The machine is empty. Ideas without a day fill it up.</p><button className="btn primary full" onClick={() => setUi(u => ({ ...u, view: 'ideas' }))}>Add some ideas</button></>}
         {!!pool.length && <p className="mute small center-t">{freeDays.length ? `${freeDays.length} day${freeDays.length === 1 ? '' : 's'} of ${playTrip!.name} still ${freeDays.length === 1 ? 'has' : 'have'} nothing planned.` : 'It picks one of your ideas. You choose the day.'}</p>}
+        </>}
       </div>
       <section className="shelf" aria-label="Souvenirs">
         <h2 className="plain">Souvenirs<span className="mute small">{keeps.length ? `${keeps.length} so far` : 'None yet'}</span></h2>
-        <div className="boards">{(allKeeps ? keeps : keeps.slice(0, wide ? 36 : 15)).map(i => <button key={i.id} aria-label={`${keepName(keepFor(i))}, from ${i.text}`} onClick={() => setSheet({ t: 'keep', id: i.id })}><Keep k={keepFor(i)} id={i.id} size={48} /></button>)}{!keeps.length && <p>Finish a plan and its souvenir lands here.</p>}</div>
+        <div className="boards">{(allKeeps ? keeps : keeps.slice(0, wide ? 36 : 15)).map(i => <button key={i.id} aria-label={`${keepName(keepFor(i))}, from ${i.text}`} onClick={() => setSheet({ t: 'keep', id: i.id })}><Keep k={keepFor(i)} id={i.id} size={48} />{timesOf(i) > 1 && <span className="times">×{timesOf(i)}</span>}</button>)}{!keeps.length && <p>Finish a plan and its souvenir lands here.</p>}</div>
         {keeps.length > (wide ? 36 : 15) && <button className="link" onClick={() => setAllKeeps(!allKeeps)}>{allKeeps ? 'Show fewer' : `See all ${keeps.length}`}</button>}
       </section>
       {oldPages > 0 && <button className="add-line old-journal" onClick={() => setUi(u => ({ ...u, view: 'journal' }))}>Your old journal, {oldPages} page{oldPages === 1 ? '' : 's'}</button>}
@@ -782,9 +910,7 @@ export default function App() {
       <span className="grow"><span className="pen">{b.text}</span>{via(b) && <span className="mute small">{via(b)}</span>}</span>
     </button>) }
   const tk = sheet?.t === 'ticket' ? s.bookings.find(b => b.id === sheet.id) : sheet?.t === 'photo' ? s.bookings.find(b => b.id === sheet.of) : undefined
-  const det = sheet?.t === 'detail' ? s.items.find(i => i.id === sheet.id) : undefined
-  const choose = <T extends string>(cur: T, opts: [T, string][], set: (v: T) => void, label: string) => (
-    <div className="seg" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} aria-pressed={cur === v} onClick={() => set(v)}>{l}</button>)}</div>)
+  const det = sheet?.t === 'detail' ? itemOf(sheet.id) : undefined
   const chooseStack = <T extends string>(cur: T, opts: [T, string][], set: (v: T) => void, label: string) => (
     <div className="stack-opts" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} className="opt" aria-pressed={cur === v} onClick={() => set(v)}><span className={'radio' + (cur === v ? ' on' : '')} aria-hidden="true" /><span className="grow">{l}</span></button>)}</div>)
   const oneOffSwitch = (on: boolean, set: (v: boolean) => void) => <button className="switch" role="switch" aria-checked={on} onClick={() => set(!on)}><span className="grow"><span className="pen">Don’t count toward day and week</span><span className="mute small">For big one-offs, like a hotel or flights. It still counts for the month and trip.</span></span><i aria-hidden="true" /></button>
@@ -830,12 +956,47 @@ export default function App() {
       </>}
     </>
   }
+  /* ---------- the extras on a plan, in its edit panel ---------- */
+  const opt = (k: string, name: string, value: string, body: ReactNode) => <details className="opt-d" key={k}><summary><Ic k={k} size={18} /><span className="pen">{name}</span><span className="mute small opt-v">{value}</span><Chev d="r" /></summary><div className="opt-b">{body}</div></details>
+  const editMore = (e: Item) => {
+    const set = (p: Partial<Item>) => setEd({ ...e, ...p }), steps = e.steps || [], alerts = e.alerts || [], tags = e.tags || [], r = e.rep, rep = (p: Partial<Repeat>) => set({ rep: { ...(r || { every: 1, unit: 'week', from: 'date' }), ...p } as Repeat })
+    const addStep = (v: string) => { const add = lines(v); if (add.length) { set({ steps: [...steps, ...add] }); setStepText('') } }
+    const addAlert = (a: Alert) => { if (!alerts.some(x => x.days === a.days && x.at === a.at)) set({ alerts: [...alerts, a].sort((x, y) => y.days - x.days || x.at.localeCompare(y.at)) }); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}) }
+    const addTag = (v: string) => { const x = tidyTag(v); if (x && !tags.some(y => y.toLowerCase() === x.toLowerCase())) set({ tags: [...tags, x] }); setTagText('') }
+    const next3 = () => { const out: string[] = []; let x: string | null = nextRun(e, e.date! > today ? e.date! : today); while (x && out.length < 3) { out.push(short(x)); x = nextRun(e, addD(x, 1)) } return out }
+    const quick: [string, Alert][] = [['That morning', { days: 0, at: '09:00' }], ['The evening before', { days: 1, at: '20:00' }], ['A week before', { days: 7, at: '09:00' }]]
+    return <div className="opts">
+      {opt('steps', 'Checklist', steps.length ? `${steps.length} step${steps.length === 1 ? '' : 's'}` : 'None', <>
+        {steps.map((x, n) => <div key={x.id} className="inline step-edit"><label className="vh" htmlFor={'st' + x.id}>Step {n + 1}</label><input id={'st' + x.id} value={x.text} onChange={v => set({ steps: steps.map(y => y.id === x.id ? { ...y, text: v.target.value } : y) })} />
+          <button className="sq light" disabled={!n} aria-label={`Move ${x.text} up`} onClick={() => { const a = [...steps];[a[n - 1], a[n]] = [a[n], a[n - 1]]; set({ steps: a }) }}><Chev d="u" /></button><button className="sq light" aria-label={`Remove ${x.text}`} onClick={() => set({ steps: steps.filter(y => y.id !== x.id) })}><X /></button></div>)}
+        <div className="inline"><label className="vh" htmlFor="newstep">New step</label><input id="newstep" value={stepText} placeholder="Passport" enterKeyHint="next" autoComplete="off" onChange={v => setStepText(v.target.value)} onKeyDown={k => { if (k.key === 'Enter') { k.preventDefault(); addStep(stepText) } }} onPaste={v => { const x = v.clipboardData.getData('text'); if (/\n/.test(x.trim())) { v.preventDefault(); addStep(x) } }} /><button className="btn" onClick={() => addStep(stepText)}>Add</button></div>
+        <p className="mute small">You can paste a whole list from your notes. Ticking the last step finishes the plan.</p></>)}
+      {!e.date ? <p className="mute small opt-hint">Put it on a day to repeat it or set reminders.</p> : <>
+        {!e.of && opt('repeat', 'Repeat', r ? ruleText(e) : 'Never', <>
+          {choose(r ? r.from : 'no', [['no', 'Never'], ['date', 'On set days'], ['done', 'After it’s done']], v => v === 'no' ? set({ rep: undefined }) : rep(v === 'done' && !r ? { from: v, unit: 'day', every: 3 } : { from: v as 'date' | 'done' }), 'Repeat')}
+          {r && <><div className="every"><span>{r.from === 'done' ? 'Again' : 'Every'}</span><button className="sq light" aria-label="Fewer" disabled={r.every < 2} onClick={() => rep({ every: r.every - 1 })}>−</button><b aria-live="polite">{r.every}</b><button className="sq light" aria-label="More often apart" disabled={r.every > 98} onClick={() => rep({ every: r.every + 1 })}>+</button>
+            {choose(r.unit, [['day', r.every === 1 ? 'day' : 'days'], ['week', r.every === 1 ? 'week' : 'weeks'], ['month', r.every === 1 ? 'month' : 'months']], v => rep({ unit: v }), 'Unit')}</div>
+            {r.unit === 'week' && r.from === 'date' && <div className="wdays" role="group" aria-label="On which days">{['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((n, d_) => { const ds = r.days?.length ? r.days : [pd(e.date!).getDay()], on_ = ds.includes(d_); return <button key={n} aria-pressed={on_} aria-label={n} onClick={() => { const a = on_ ? ds.filter(x => x !== d_) : [...ds, d_]; if (a.length) rep({ days: a }) }}>{n[0]}</button> })}</div>}
+            <label className="field">Ends (optional)<input type="date" value={r.until || ''} min={e.date!} onChange={v => rep({ until: isDate(v.target.value) ? v.target.value : undefined })} /></label>
+            <p className="small"><b>{ruleText(e)}</b>{r.from === 'date' ? <>. {next3().length ? `Next: ${next3().join(', ')}` : 'It never comes up with that end date'}.</> : `. If you miss it, it waits on today. The next date counts from the day you tick it.`}</p></>}</>)}
+        {opt('bell', 'Reminders', alerts.length ? alerts.length === 1 ? alertText(alerts[0]) : `${alerts.length} set` : 'None', <>
+          {alerts.map(a => <div key={a.days + a.at} className="al-row"><span className="pen grow">{alertText(a)}</span><button className="sq light" aria-label={`Remove ${alertText(a)}`} onClick={() => set({ alerts: alerts.filter(x => x !== a) })}><X /></button></div>)}
+          <div className="chips plain-chips">{quick.filter(([, a]) => !alerts.some(x => x.days === a.days && x.at === a.at)).map(([n, a]) => <button key={n} onClick={() => addAlert(a)}>{n}, {clock(a.at)}</button>)}</div>
+          <div className="al-new"><label className="field">Which day<select value={al.days} onChange={v => setAl({ ...al, days: +v.target.value })}>{[0, 1, 2, 3, 4, 5, 6, 7, 14, 21, 30].map(n => <option key={n} value={n}>{n === 0 ? 'That day' : n === 1 ? 'Day before' : n === 7 ? 'Week before' : n === 14 || n === 21 ? `${n / 7} weeks before` : `${n} days before`}</option>)}</select></label>
+            <label className="field">Time<input type="time" value={al.at} onChange={v => setAl({ ...al, at: v.target.value || '09:00' })} /></label><button className="btn" onClick={() => addAlert(al)}>Add</button></div></>)}</>}
+      {opt('flag', 'Priority', e.pri ? PRI[e.pri] : 'None', <>{choose(String(e.pri || 0), [['0', 'None'], ['3', 'Low'], ['2', 'Medium'], ['1', 'High']], v => set({ pri: (+v || undefined) as Item['pri'] }), 'Priority')}<p className="mute small">“Up next” shows the highest one first.</p></>)}
+      {opt('tag', 'Tags', tags.length ? tags.map(x => '#' + x).join(' ') : 'None', <>
+        {(tags.length > 0 || allTags.length > 0) && <div className="chips plain-chips">{[...tags, ...allTags.filter(x => !tags.some(y => y.toLowerCase() === x.toLowerCase()))].map(x => { const on_ = tags.includes(x); return <button key={x} aria-pressed={on_} onClick={() => on_ ? set({ tags: tags.filter(y => y !== x) }) : addTag(x)}>#{x}</button> })}</div>}
+        <div className="inline"><label className="vh" htmlFor="newtag">New tag</label><input id="newtag" value={tagText} placeholder="exam" enterKeyHint="done" autoComplete="off" onChange={v => setTagText(v.target.value)} onKeyDown={k => { if (k.key === 'Enter') { k.preventDefault(); addTag(tagText) } }} /><button className="btn" onClick={() => addTag(tagText)}>Add</button></div></>)}
+    </div>
+  }
+
   const drawerBody = () => {
     if (!sheet) return null
     if (sheet.t === 'add') { const match = lid ? bank.filter(b => b.label === lid) : [], rest = lid ? bank.filter(b => b.label !== lid) : bank; return <>
       {choose(sheet.slot, SLOTS, v => setSheet({ t: 'add', slot: v }), 'When in the day')}
       <div className="inline"><label className="vh" htmlFor="idea">New plan</label><input id="idea" value={d.idea} placeholder="Type something new" onChange={e => dd({ idea: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget.nextSibling as HTMLButtonElement)?.click() }} />
-        <button className="btn primary" onClick={() => { const t = d.idea.trim(); if (!t) return; up({ items: [...s.items, { id: uid(), text: t.slice(0, 200), label: lid, date: sel, slot: sheet.slot, line: '', time: '', note: '', local: '' }] }); setSheet(null); say(`Added to ${slotName(sheet.slot).toLowerCase()}`) }}>Add</button></div>
+        <button className="btn primary" onClick={() => { const t = d.idea.trim(); if (!t) return; const id = uid(); up({ items: [...s.items, { id, text: t.slice(0, 200), label: lid, date: sel, slot: sheet.slot, line: '', time: '', note: '', local: '' }] }); setSheet(null); say(`Added to ${slotName(sheet.slot).toLowerCase()}`, { open: id }) }}>Add</button></div>
       {!bank.length && <p className="mute small">Ideas you haven't put on a day yet show up here and in the Ideas tab.</p>}
       {!!match.length && <><h3 className="date-h">{L(lid)?.name} ideas, {match.length}</h3>{match.map(b => ideaRow(b, sheet.slot))}</>}
       {!!rest.length && <><h3 className="date-h">{lid ? 'Everything else' : 'Your ideas'}, {rest.length}</h3>{rest.map(b => ideaRow(b, sheet.slot))}</>}
@@ -892,10 +1053,31 @@ export default function App() {
         <div className="two"><button className="btn" onClick={() => { removeExpense(e); setSheet(null) }}>Delete</button><button className="btn primary" onClick={() => setSheet(null)}>Done</button></div>
       </> }
     if (sheet.t === 'buds') return <>
-      <div className="bud-stage sky-day">{(['a', 'b'] as const).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
+      <div className="bud-stage sky-day">{(['a', 'b'] as const).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} wear={wearOf(w)} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
       {(['a', 'b'] as const).map(w => <div key={w} className="bud-pick" role="group" aria-label={`Buddy for ${who(w)}`}><p className="pen">{who(w)}</p>
-        <div>{(Object.keys(BUDDIES) as BuddyKind[]).map(k => <button key={k} aria-pressed={kindOf(w) === k} onClick={() => { up({ buds: { ...s.buds, [w]: k } }); hop() }}><Buddy kind={k} who={w} size={44} head /><span>{BUDDIES[k].name}</span></button>)}</div></div>)}
+        <div>{(Object.keys(BUDDIES) as BuddyKind[]).map(k => <button key={k} aria-pressed={kindOf(w) === k} onClick={() => { up({ buds: { ...s.buds, [w]: k } }); hop() }}><Buddy kind={k} who={w} size={44} head /><span>{BUDDIES[k].name}</span></button>)}</div>
+        {outfits.length > 0 && <div className="wear-row" role="group" aria-label={`Outfit for ${who(w)}`}><button aria-pressed={!s.purse.wear[w]} onClick={() => wearIt(w, '')}>None</button>{outfits.map(p => <button key={p.id} aria-pressed={s.purse.wear[w] === p.what} aria-label={WEARS[p.what].name} title={WEARS[p.what].name} onClick={() => wearIt(w, p.what)}><WearArt k={p.what} size={34} /></button>)}</div>}</div>)}
       <button className="btn primary full" onClick={() => setSheet(null)}>Done</button>
+    </>
+    if (sheet.t === 'prize') { const p = s.purse.prizes.find(x => x.id === sheet.id); if (!p) return null
+      const w = p.kind === 'wear' ? WEARS[p.what] : null, on_ = w && s.purse.wear[p.who] === p.what
+      return <>
+        <div className={'cap-open prize-open' + (w?.rare === 3 ? ' gold' : '')} style={{ ['--c' as any]: w ? ['', '#6495c8', '#a38fd2', '#f4c767'][w.rare] : '#e79a9f' }}><i className="lid" /><span>{w ? <WearArt k={p.what} size={96} /> : <span className="coupon-big">{p.what}</span>}</span><i className="cup" />{CONF.map(([x, c, d_], n) => <em key={n} style={{ left: x + '%', background: c, animationDelay: d_ + 's' }} />)}</div>
+        <p className="center-t cap-t">{w ? w.name : p.what}</p>
+        <p className="center-t mute small">{w ? `${RARE[w.rare]} outfit for your buddies` : `A coupon for ${obj(who(p.who))}. It waits in Play until you use it.`}</p>
+        {w ? <div className="two">{(['a', 'b'] as const).map(z => <button key={z} className={'btn try' + (s.purse.wear[z] === p.what ? ' primary' : '')} onClick={() => wearIt(z, s.purse.wear[z] === p.what ? '' : p.what)}><Buddy kind={kindOf(z)} who={z} size={52} head wear={p.what} />{s.purse.wear[z] === p.what ? 'Wearing it' : `Put on ${isYou(who(z)) ? 'yours' : poss(who(z))}`}</button>)}</div>
+          : <button className="btn full" onClick={() => { useCoupon(p); setSheet(null) }}>Use it now</button>}
+        <button className={'btn full' + (on_ || !w ? ' primary' : '')} onClick={() => setSheet(null)}>{w ? 'Done' : 'Save it for later'}</button>
+      </> }
+    if (sheet.t === 'wins') return <>
+      <h3 className="date-h">Outfits, {outfits.length} of {Object.keys(WEARS).length}</h3>
+      <div className="wins">{Object.entries(WEARS).map(([k, w]) => { const has_ = outfits.some(x => x.what === k); return <div key={k} className={'win r' + w.rare + (has_ ? '' : ' no')}><WearArt k={k} size={48} /><span className="pen">{has_ ? w.name : '?'}</span><span className="mute small">{RARE[w.rare]}</span></div> })}</div>
+      <h3 className="date-h">Coupons in the machine</h3>
+      <p className="small">Make these your own. About 6 in 10 turns give a coupon, and outfits never repeat.</p>
+      {s.purse.coupons.map((c, n) => <div key={n} className="inline"><label className="vh" htmlFor={'cp' + n}>Coupon {n + 1}</label><input id={'cp' + n} value={c} maxLength={80} onChange={e => up({ purse: { ...s.purse, coupons: s.purse.coupons.map((x, m) => m === n ? e.target.value : x) } })} onBlur={() => { if (!c.trim()) up({ purse: { ...s.purse, coupons: s.purse.coupons.filter((_, m) => m !== n) } }) }} /><button className="sq light" aria-label={`Remove ${c}`} onClick={() => act({ purse: { ...s.purse, coupons: s.purse.coupons.filter((_, m) => m !== n) } }, 'Coupon removed')}><X /></button></div>)}
+      <form className="inline" onSubmit={e => { e.preventDefault(); const c = newCoupon.trim(); if (!c) return; up({ purse: { ...s.purse, coupons: [...s.purse.coupons, c.slice(0, 80)] } }); setNewCoupon('') }}><label className="vh" htmlFor="newcp">New coupon</label><input id="newcp" value={newCoupon} maxLength={80} placeholder="Your own coupon" autoComplete="off" onChange={e => setNewCoupon(e.target.value)} /><button className="btn primary" type="submit">Add</button></form>
+      {s.purse.prizes.some(x => x.used) && <><h3 className="date-h">Used</h3>{s.purse.prizes.filter(x => x.used).reverse().map(x => <p key={x.id} className="small mute">{x.what}, {short(x.used!)}</p>)}</>}
+      <button className="btn full" onClick={() => setSheet(null)}>Done</button>
     </>
     if (sheet.t === 'cap') { const i = s.items.find(x => x.id === sheet.id); if (!i || i.date) return null
       const x = freeFor(i), l = L(i.label)
@@ -907,7 +1089,7 @@ export default function App() {
         {x ? <><button className="btn primary full" onClick={() => putOn(i, x, 'pm')}>Put on {short(x)}</button><p className="mute small center-t">You have nothing planned that day.</p></> : null}
         <div className="two"><button className={'btn' + (x ? '' : ' primary')} onClick={() => setSheet({ t: 'place', id: i.id, date: likelyDay(i), slot: 'pm', cap: true })}>{x ? 'Another day' : 'Choose a day'}</button><button className="btn" onClick={() => { setSheet(null); setTimeout(() => turnRef.current(), 450) }}>Turn again</button></div>
       </> }
-    if (sheet.t === 'keep') { const i = s.items.find(x => x.id === sheet.id); if (!i || !i.date) return null
+    if (sheet.t === 'keep') { const i = itemOf(sheet.id); if (!i || !i.date) return null
       return <><div className="keep-big"><Keep k={keepFor(i)} id={i.id} size={150} /></div><p className="center-t">From <b>{i.text}</b>, {long(i.date)}</p>
         <button className="btn primary full" onClick={() => { setSheet(null); goDay(i.date!) }}>Go to that day</button></> }
     if (sheet.t === 'cats') return <>
@@ -941,14 +1123,23 @@ export default function App() {
       <p className="mute small">{l ? l.name + ', ' : ''}{det.date ? `${short(det.date)}, ${slotName(det.slot).toLowerCase()}` : 'In your ideas'}</p>
       {via(det) && <p className="via-box"><span className="small">Getting there</span><span className="pen">{via(det)}</span></p>}
       {det.note && <p className="note-box">{det.note}</p>}
-      <a className="btn primary full" href={dr.url} target="_blank" rel="noopener">{dr.label}</a>
-      <div className="two">
+      {meta(det)}
+      {!!det.steps && <div className="steps" role="group" aria-label="Checklist">{det.steps.map(x => <button key={x.id} role="checkbox" aria-checked={stepDone(det, x)} className="step-row" onClick={() => tickStep(det, x)}><span className={'check' + (stepDone(det, x) ? ' on' : '')} aria-hidden="true">{stepDone(det, x) && <svg width="14" height="14" viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>}</span><span>{x.text}</span></button>)}
+        <form className="inline" onSubmit={e => { e.preventDefault(); const add = lines(stepText); if (!add.length) return; up({ items: setBase(det, i => ({ ...i, steps: [...(i.steps || []), ...add] })) }); setStepText('') }}><label className="vh" htmlFor="addstep">Add a step</label><input id="addstep" value={stepText} placeholder="Add a step" autoComplete="off" enterKeyHint="done" onChange={e => setStepText(e.target.value)} /><button className="btn" type="submit">Add</button></form></div>}
+      {!!det.alerts && det.date && <div className="ringbox"><p className="pen"><Ic k="bell" size={18} />{det.alerts.map(alertText).join('. ')}</p>
+        <button className="btn full" onClick={() => toCalendar([s.items.find(i => i.id === (det.of || det.id))!])}>Add to my phone’s calendar</button>
+        <p className="mute small">It shows here when the app is open. Only your calendar can ring while it’s closed. If you change the reminder later, add it again and delete the old one there.</p></div>}
+      {goes(det) && <a className="btn primary full" href={dr.url} target="_blank" rel="noopener">{dr.label}</a>}
+      {det.of ? <div className="two">
+        <button className="btn" onClick={() => openEdit(det)}>Edit every one</button><button className="btn" onClick={() => editOne(det)}>Change just this day</button>
+        <button className="btn" onClick={() => skipDay(det)}>Skip this day</button><button className="btn" onClick={() => { act({ items: s.items.filter(x => x.id !== det.of) }, `Deleted every ${det.text}`); setSheet(null) }}>Delete every one</button>
+      </div> : <div className="two">
         <button className="btn" onClick={() => openEdit(det)}>Edit</button>
-        {det.date ? <button className="btn" onClick={() => { act({ items: s.items.map(x => x.id === det.id ? { ...x, date: null, slot: null } : x) }, 'Moved back to your ideas'); setSheet(null) }}>Back to ideas</button>
+        {det.date ? <button className="btn" onClick={() => { act({ items: s.items.map(x => { if (x.id !== det.id) return x; const y = { ...x, date: null, slot: null }; delete y.rep; return y }) }, 'Moved back to your ideas'); setSheet(null) }}>Back to ideas</button>
           : <button className="btn" onClick={() => setSheet({ t: 'place', id: det.id, date: likelyDay(det), slot: 'am' })}>Put on a day</button>}
         <button className="btn" onClick={() => { const cp = { ...det, id: uid() }; up({ items: [...s.items, cp] }); setSheet(null); say('Copy added') }}>Duplicate</button>
         <button className="btn" onClick={() => { act({ items: s.items.filter(x => x.id !== det.id) }, `Deleted ${det.text}`); setSheet(null) }}>Delete</button>
-      </div>
+      </div>}
     </> }
     if (sheet.t === 'edit' && ed) return <>
       <label className="field">What<input value={ed.text} onChange={e => setEd({ ...ed, text: e.target.value })} /></label>
@@ -959,7 +1150,8 @@ export default function App() {
         <label className="field">Travel time<input value={ed.time} placeholder="35 min" onChange={e => setEd({ ...ed, time: e.target.value })} /></label>
       </div>
       {ed.date ? choose(ed.slot || 'am', SLOTS, v => setEd({ ...ed, slot: v }), 'When in the day') : <p className="mute small">No day set, so it stays in your ideas.</p>}
-      {ed.date && <button className="link" onClick={() => setEd({ ...ed, date: null, slot: null })}>Take it off the day</button>}
+      {ed.date && !ed.of && <button className="link" onClick={() => setEd({ ...ed, date: null, slot: null })}>Take it off the day</button>}
+      {editMore(ed)}
       <label className="field">How to get there<input value={ed.line} placeholder="MTR Island Line to Central" onChange={e => setEd({ ...ed, line: e.target.value })} /></label>
       <label className="field">Notes<textarea value={ed.note} placeholder="Exit, tickets, opening hours, what to eat" onChange={e => setEd({ ...ed, note: e.target.value })} /></label>
       <label className="field">Name to search in maps (optional)<input value={ed.local} placeholder="Local name or address, like 广州塔" onChange={e => setEd({ ...ed, local: e.target.value })} /></label>
@@ -979,6 +1171,11 @@ export default function App() {
         <input ref={mergeIn} type="file" className="vh" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) openMerge(f) }} />
         <input ref={fileIn} type="file" className="vh" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) restore(f) }} />
       </div>
+      {withAlerts.length > 0 && <div className="more-group">
+        <h3 className="date-h">Reminders</h3>
+        <p className="small">Your phone rings for these only once they’re in its calendar. {withAlerts.length} plan{withAlerts.length === 1 ? ' has' : 's have'} reminders.</p>
+        <button className="btn full" onClick={() => toCalendar(withAlerts)}>Add {withAlerts.length === 1 ? 'it' : 'all of them'} to my phone’s calendar</button>
+      </div>}
       <div className="more-group">
         <h3 className="date-h">Share the plan</h3>
         <button className="btn full" onClick={copyPlan}>{curTrip ? `Copy the ${curTrip.name} plan as text` : `Copy ${short(sel)} as text`}</button>
@@ -1014,10 +1211,10 @@ export default function App() {
     if (sheet.t === 'place') { const it = s.items.find(i => i.id === sheet.id); if (!it) return null
       const tr = tripOf(sheet.date) || (curTrip && curTrip.end >= today ? curTrip : null), days: string[] = []
       if (tr) for (let x = tr.start; x <= tr.end && days.length < 32; x = addD(x, 1)) days.push(x)
-      const there = s.items.filter(i => i.date === sheet.date && i.slot === sheet.slot)
+      const there = on(sheet.date).filter(i => i.slot === sheet.slot)
       return <>
         {days.length > 0 && days.length < 32 && <><span className="small">{tr!.name}</span>
-          <div className="days-pick" role="group" aria-label={`Days in ${tr!.name}`}>{days.map(x => { const n = s.items.filter(i => i.date === x).length, l = L(s.dayLabels[x]); return (
+          <div className="days-pick" role="group" aria-label={`Days in ${tr!.name}`}>{days.map(x => { const n = on(x).length, l = L(s.dayLabels[x]); return (
             <button key={x} aria-pressed={x === sheet.date} aria-label={`${long(x)}${l ? `, ${l.name}` : ''}, ${n || 'no'} plan${n === 1 ? '' : 's'}`} onClick={() => setSheet({ ...sheet, date: x })}>
               <span>{WD[pd(x).getDay()]}</span><b>{pd(x).getDate()}</b><i style={{ background: l?.color || 'transparent' }} /><span>{n ? `${n} plan${n === 1 ? '' : 's'}` : 'free'}</span></button>) })}</div></>}
         <label className="field">{days.length ? 'Or any other date' : 'Date'}<input type="date" value={sheet.date} onChange={e => { if (isDate(e.target.value)) setSheet({ ...sheet, date: e.target.value }) }} /></label>
@@ -1070,7 +1267,7 @@ export default function App() {
   }
   const titles: Record<string, string> = {
     add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
-    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', cap: 'You got a capsule', buds: 'Your buddies', keep: (() => { const i = s.items.find(x => sheet?.t === 'keep' && x.id === sheet.id); return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed?.of ? 'Change just this day' : s.items.some(i => i.id === ed?.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', cap: 'You got a capsule', prize: 'You won a prize', wins: 'What you can win', buds: 'Your buddies', keep: (() => { const i = sheet?.t === 'keep' ? itemOf(sheet.id) : null; return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
   }
 
   const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']]) as [View, string][]
@@ -1086,7 +1283,7 @@ export default function App() {
         <main className="right">{main}</main>
       </div>
       <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-        {tabs.map(([k, l]) => <button key={k} aria-current={view === k || (k === 'play' && view === 'journal') ? 'page' : undefined} aria-label={k === 'money' && overs.length ? 'Money, over budget' : undefined} className={k === 'money' && overs.length ? 'bad' : undefined} onClick={() => setUi(u => ({ ...u, view: k, month: k === 'cal' ? sel.slice(0, 7) : u.month }))}>{k === 'money' && overs.length > 0 && <span className="badge" aria-hidden="true">!</span>}<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={ICONS[k]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" /></svg>{l}</button>)}
+        {tabs.map(([k, l]) => <button key={k} aria-current={view === k || (k === 'play' && view === 'journal') ? 'page' : undefined} aria-label={k === 'money' && overs.length ? 'Money, over budget' : k === 'play' && toCollect.length ? 'Play, points to collect' : k === 'day' && due.length ? `Day, ${due.length} reminder${due.length === 1 ? '' : 's'}` : undefined} className={k === 'money' && overs.length ? 'bad' : undefined} onClick={() => setUi(u => ({ ...u, view: k, month: k === 'cal' ? sel.slice(0, 7) : u.month }))}>{k === 'money' && overs.length > 0 && <span className="badge" aria-hidden="true">!</span>}{k === 'day' && due.length > 0 && <span className="badge calm" aria-hidden="true">{due.length}</span>}{k === 'play' && toCollect.length > 0 && <span className="badge coin-b" aria-hidden="true">★</span>}<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={ICONS[k]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" /></svg>{l}</button>)}
       </nav>
 
       <Drawer open={!!sheet} onOpenChange={o => { if (!o) setSheet(null) }} shouldScaleBackground={false}>
@@ -1101,6 +1298,7 @@ export default function App() {
 
       <div className={'toast' + (toast ? ' on' : '') + (sheet ? ' top' : '') + (toast?.bad ? ' bad' : '')} role="status" aria-live="polite">
         {toast?.bad && <Warn size={18} />}{toast?.keep && <span key={toast.keep.id} className="keep-pop"><Keep k={keepFor(toast.keep)} id={toast.keep.id} size={46} /></span>}<span>{toast?.m}</span>
+        {toast?.open && s.items.some(i => i.id === toast.open!.split('@')[0]) && <button onClick={() => { const id = toast.open!, i = itemOf(id)!; setToast(null); if (toast.m.startsWith('Added')) openEdit(i); else setSheet({ t: 'detail', id }) }}>{toast.m.startsWith('Added') ? 'Add details' : 'Open'}</button>}
         {toast?.undo && <button onClick={() => { setToast(null); undo() }}>Undo</button>}
         {toast?.reload && <button onClick={() => location.reload()}>Reload</button>}
       </div>

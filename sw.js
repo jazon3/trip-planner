@@ -1,11 +1,11 @@
 /* Offline support: keeps every file of the app on the phone.
    Files come from the phone first and are refreshed in the background when online.
    A new version of this file (new CACHE name) is how an update reaches installed apps. */
-const CACHE = 'trip-planner-8db8e08bde';
+const CACHE = 'trip-planner-d38506f833';
 const FILES = [
  "./index.html",
- "./assets/index-C9rasZRT.css",
- "./assets/index-hvTnmBZe.js",
+ "./assets/index-B2eNHokg.js",
+ "./assets/index-CwAhmviH.css",
  "./fonts/barlow-400.woff2",
  "./fonts/barlow-500.woff2",
  "./fonts/barlow-600.woff2",
@@ -50,4 +50,10 @@ self.addEventListener('fetch', e => {
     const res = await fresh;
     return res || new Response('Offline, and this file was not saved yet.', { status: 503, headers: { 'Content-Type': 'text/plain' } });
   })());
+});
+
+/* Tapping a reminder opens the app, or brings it forward if it's already open. */
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(all => all.length ? all[0].focus() : self.clients.openWindow('./')));
 });

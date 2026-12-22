@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { WearG, WEARS } from './prizes'
 
 /* Travel buddies: two little animals who live in the drawings and react to the day. Drawn on a 60 x 66 stage, feet at the bottom. */
 export type BuddyKind = 'cat' | 'shiba' | 'bunny' | 'bear' | 'panda' | 'penguin' | 'frog' | 'capy'
@@ -22,7 +23,7 @@ const Eye = ({ x, y, mood, c }: { x: number; y: number; mood: Mood; c: string })
       : <ellipse className="blink" cx={x} cy={y} rx="2" ry="2.4" fill={c} />
 
 /* One buddy as a <g>, so it can sit inside a scene. `scarf` tells the two of you apart when you pick the same animal. */
-export function BuddyG({ kind, mood = 'idle', scarf, headOnly }: { kind: BuddyKind; mood?: Mood; scarf: string; headOnly?: boolean }) {
+export function BuddyG({ kind, mood = 'idle', scarf, headOnly, wear }: { kind: BuddyKind; mood?: Mood; scarf: string; headOnly?: boolean; wear?: string }) {
   const b = BUDDIES[kind], ex = b.ex ?? 7.5, ey = b.ey ?? 24.5
   return (
     <g className={'bud ' + mood}>
@@ -36,7 +37,8 @@ export function BuddyG({ kind, mood = 'idle', scarf, headOnly }: { kind: BuddyKi
         <ellipse cx="17" cy="31.5" rx="3" ry="1.9" fill="#ee8f97" opacity=".6" /><ellipse cx="43" cy="31.5" rx="3" ry="1.9" fill="#ee8f97" opacity=".6" />
         {[30 - ex, 30 + ex].map(x => <Eye key={x} x={x} y={ey} mood={mood} c={b.eye || INK} />)}
         {mood === 'worried' ? <><ellipse cx="30" cy="33.5" rx="2.8" ry="3.4" fill={INK} /><path className="sweat" d="M52 9q4 5.5 0 7.500t-3-3q.5-2.5 3-4.500z" fill="#8cc4ee" stroke="#4f8fc0" strokeWidth=".8" /></> : b.mouth || nose}
-        {b.over}
+        {!(kind === 'capy' && wear && WEARS[wear]?.on === 'top') && b.over}
+        {wear && <WearG k={wear} ex={ex} ey={ey} />}
       </g>
       {!headOnly && <path d="M17 41q13 6.5 26 0l.8 4q-13.8 6.5-27.6 0zM36 45.500l5.5-1 1.5 10-5.5 1z" fill={scarf} />}
       {mood === 'sleep' && <g className="zzz" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M49 6h5l-5 6h5" /><path d="M56-4h4l-4 5h4" /></g>}
@@ -44,12 +46,12 @@ export function BuddyG({ kind, mood = 'idle', scarf, headOnly }: { kind: BuddyKi
   )
 }
 export const SCARF = { a: '#4a86c5', b: '#c9709a' }
-export const Buddy = ({ kind, mood, who, size = 64, head }: { kind: BuddyKind; mood?: Mood; who: 'a' | 'b'; size?: number; head?: boolean }) =>
-  <svg className="buddy" viewBox={head ? '4 -8 52 52' : '0 -10 64 77'} width={size} height={head ? size : size * 77 / 64} aria-hidden="true"><BuddyG kind={kind} mood={mood} scarf={SCARF[who]} headOnly={head} /></svg>
+export const Buddy = ({ kind, mood, who, size = 64, head, wear }: { kind: BuddyKind; mood?: Mood; who: 'a' | 'b'; size?: number; head?: boolean; wear?: string }) =>
+  <svg className="buddy" viewBox={head ? '4 -8 52 52' : '0 -10 64 77'} width={size} height={head ? size : size * 77 / 64} aria-hidden="true"><BuddyG kind={kind} mood={mood} scarf={SCARF[who]} headOnly={head} wear={wear} /></svg>
 
 /* Where the pair sit in each scene (see art.tsx for the 400 x 130 stage). */
-export type Pair = { a: BuddyKind; b: BuddyKind; ma: Mood; mb: Mood }
-const Two = ({ p, x, y, s = .62, gap = 36, head }: { p: Pair; x: number; y: number; s?: number; gap?: number; head?: boolean }) => <>{(['a', 'b'] as const).map((w, i) => <g key={w} transform={`translate(${x + (i ? gap / 2 : -gap / 2) - 30 * s} ${y - (head ? 42 : 66) * s}) scale(${s})`}><BuddyG kind={p[w]} mood={w === 'a' ? p.ma : p.mb} scarf={SCARF[w]} headOnly={head} /></g>)}</>
+export type Pair = { a: BuddyKind; b: BuddyKind; ma: Mood; mb: Mood; wa?: string; wb?: string }
+const Two = ({ p, x, y, s = .62, gap = 36, head }: { p: Pair; x: number; y: number; s?: number; gap?: number; head?: boolean }) => <>{(['a', 'b'] as const).map((w, i) => <g key={w} transform={`translate(${x + (i ? gap / 2 : -gap / 2) - 30 * s} ${y - (head ? 42 : 66) * s}) scale(${s})`}><BuddyG kind={p[w]} mood={w === 'a' ? p.ma : p.mb} scarf={SCARF[w]} headOnly={head} wear={w === 'a' ? p.wa : p.wb} /></g>)}</>
 const Afloat = ({ x, children }: { x: number; children: ReactNode }) => <g className="drift"><g className="bob"><g transform={`translate(${x} -31) scale(1.25)`}>{children}</g></g></g>
 const H = 'var(--boat)', C = 'var(--sail)'
 export function Ride({ kind, p }: { kind: string; p: Pair }) {

@@ -2,7 +2,20 @@
    Saved in localStorage under KEY; journal photos are saved in IndexedDB.
    The first version of the app saved under OLD_KEY: load() moves that plan over. */
 
-export type Item = { id: string; text: string; label: string | null; date: string | null; slot: string | null; line: string; time: string; note: string; local: string }
+import { extras } from './tasks'
+import { cleanPurse, COUPONS } from './prizes'
+
+export type Item = { id: string; text: string; label: string | null; date: string | null; slot: string | null; line: string; time: string; note: string; local: string
+  steps?: Step[]; pri?: 1 | 2 | 3; tags?: string[]; alerts?: Alert[]; rep?: Repeat
+  src?: string   // for a finished copy of a plan that repeats after it's done: the plan it came from
+  of?: string }  // only while running: the repeating plan this day's copy belongs to (see tasks.ts)
+export type Step = { id: string; text: string }
+/* Ring `days` before the plan's day, at a time like "09:00". */
+export type Alert = { days: number; at: string }
+export type Repeat = { every: number; unit: 'day' | 'week' | 'month'; days?: number[]; from: 'date' | 'done'; until?: string; skip?: string[]; at?: Record<string, string> }  // days: 0 is Sunday; at: another part of the day on one date
+/* Points earned by keeping to the day budgets, and what they were spent on. `since`: days before this don't count. */
+export type Prize = { id: string; kind: 'coupon' | 'wear'; what: string; who: 'a' | 'b'; date: string; cost: number; used?: string }
+export type Purse = { since: string; got: Record<string, number>; prizes: Prize[]; coupons: string[]; wear: { a: string; b: string } }
 export type Label = { id: string; name: string; color: string; tag: string }
 /* A category's colour is one of 8 chart colours (slot 0-7, see --s0..--s7 in index.css), checked for colour-blind readers. */
 export type Cat = { id: string; name: string; slot: number }
@@ -25,6 +38,7 @@ export type Data = {
   rate: number; rateStr: string; hkd: number; hkdStr: string; mop: number; mopStr: string; period: Period
   budgets: Record<string, Budget>  // 'day', 'week' and 'month' for every one of those, 'trip:<id>' for a trip
   journal: Entry[]; trips: Trip[]
+  purse: Purse
   gone: string[]   // ids of deleted expenses and entries, so adding someone's file can't bring them back
   locks: true      // settled expenses have their rates locked (older data gets this once, in clean())
 }
@@ -56,7 +70,8 @@ export function blank(): Data {
   return {
     v: 2, items: [], labels: DEFAULT_LABELS.map(l => ({ ...l })), dayLabels: {}, done: {}, bookings: [],
     cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' }, buds: { a: 'cat', b: 'bunny' },
-    rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', mop: 8.03, mopStr: '8.03', period: 'trip', journal: [], trips: [], budgets: {}, gone: [], locks: true
+    rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', mop: 8.03, mopStr: '8.03', period: 'trip', journal: [], trips: [], budgets: {}, gone: [], locks: true,
+    purse: { since: iso(new Date()), got: {}, prizes: [], coupons: [...COUPONS], wear: { a: '', b: '' } }
   }
 }
 
@@ -93,7 +108,7 @@ export function clean(o: any): Data | null {
   const lids = new Set(d.labels.map(l => l.id))
   d.items = arr(o.items).filter(i => i && typeof i.text === 'string' && i.text.trim()).slice(0, 2000).map(i => {
     const dated = isDate(i.date) && SLOT_KEYS.includes(i.slot)
-    return { id: id(i.id), text: i.text.slice(0, 200), label: lids.has(i.label) ? i.label : null, date: dated ? i.date : null, slot: dated ? i.slot : null, line: str(i.line, 120), time: str(i.time, 40), note: str(i.note, 1000), local: str(i.local, 120) }
+    return { id: id(i.id), text: i.text.slice(0, 200), label: lids.has(i.label) ? i.label : null, date: dated ? i.date : null, slot: dated ? i.slot : null, line: str(i.line, 120), time: str(i.time, 40), note: str(i.note, 1000), local: str(i.local, 120), ...extras(i, dated, uid) }
   })
   for (const [k, v] of Object.entries(o.dayLabels || {})) if (isDate(k) && lids.has(v as string)) d.dayLabels[k] = v as string
   for (const [k, v] of Object.entries(o.done || {})) if (v === true) d.done[k] = true
@@ -128,6 +143,7 @@ export function clean(o: any): Data | null {
     const inUsd = (v as any)?.cur === 'USD', conv = (x: number | null) => x === null ? null : inUsd ? x : Math.round(x / d.rate * 100) / 100
     const b: Budget = { a: conv(n((v as any)?.a)), b: conv(n((v as any)?.b)), cur: 'USD' }; if (b.a || b.b) d.budgets[k] = b
   }
+  d.purse = cleanPurse(o.purse, iso(new Date()), okId)
   d.gone = [...new Set(arr(o.gone).filter(okId))].slice(-3000)
   d.trips = arr(o.trips).filter(t => t && isDate(t.start) && isDate(t.end)).map(t => ({ id: id(t.id), name: str(t.name, 60) || 'Trip', start: t.start, end: t.end >= t.start ? t.end : t.start }))
   return d
