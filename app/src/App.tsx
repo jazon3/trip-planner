@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type React from 'react'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
-import { type Data, type Item, type Exp, type Entry, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, readBackup, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
+import { type Data, type Item, type Exp, type Entry, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
 
 /* ---------- words and numbers ---------- */
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -18,11 +19,12 @@ const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
 type View = 'day' | 'cal' | 'money' | 'journal'
-type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' }
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* Panels opened from another panel go back to it; the rest close. */
-const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'edit' ? { t: 'detail', id: s.id } : null
+const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'edit' ? { t: 'detail', id: s.id }
+  : s?.t === 'photo' ? { t: 'ticket', id: s.of } : s?.t === 'merge' ? { t: 'more' } : null
 const depthOf = (s: Sheet) => !s ? 0 : parentOf(s) ? 2 : 1
 
 /* ---------- small pieces ---------- */
@@ -96,6 +98,53 @@ function Photo({ id, alt }: { id: string; alt: string }) {
   return u ? <img src={u} alt={alt} /> : <span className="photo-missing">Photo not on this phone</span>
 }
 
+/* The day's plans as one short list: drag a handle, or use the arrows, within a part of the day or into another. */
+function Order({ items, move }: { items: Item[]; move: (id: string, slot: string, before: string | null) => void }) {
+  const box = useRef<HTMLDivElement>(null), [held, setHeld] = useState<string | null>(null), mv = useRef(move); mv.current = move
+  const inSlot = (k: string) => items.filter(i => i.slot === k)
+  const step = (it: Item, dir: 1 | -1) => {
+    const list = inSlot(it.slot!), i = list.indexOf(it), s = SLOTS.findIndex(x => x[0] === it.slot)
+    if (dir < 0) { if (i > 0) move(it.id, it.slot!, list[i - 1].id); else if (s > 0) move(it.id, SLOTS[s - 1][0], null) }
+    else if (i < list.length - 1) move(it.id, it.slot!, list[i + 2]?.id || null)
+    else if (s < SLOTS.length - 1) move(it.id, SLOTS[s + 1][0], inSlot(SLOTS[s + 1][0])[0]?.id || null)
+  }
+  const grab = (id: string, e: React.PointerEvent) => {
+    if (e.button) return
+    e.preventDefault(); setHeld(id)
+    let last = ''
+    const place = (y: number) => {
+      const rows = [...box.current!.querySelectorAll<HTMLElement>('[data-slot]')].filter(r => r.dataset.id !== id)
+      const at = rows.findIndex(r => { const q = r.getBoundingClientRect(); return q.top + q.height / 2 > y }), n = at < 0 ? rows.length : Math.max(1, at)
+      const slot = rows[n - 1].dataset.slot!, next = rows[n]?.dataset.slot === slot ? rows[n].dataset.id! : null
+      if (last !== slot + next) { last = slot + next; mv.current(id, slot, next) }
+      const sc = box.current!.closest('.drawer-in'), q = sc?.getBoundingClientRect()
+      if (sc && q) { if (y < q.top + 50) sc.scrollBy(0, -10); else if (y > q.bottom - 50) sc.scrollBy(0, 10) }
+    }
+    const on = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) place(ev.clientY) }
+    const off = (ev: PointerEvent) => { if (ev.pointerId !== e.pointerId) return; setHeld(null); removeEventListener('pointermove', on); removeEventListener('pointerup', off); removeEventListener('pointercancel', off) }
+    addEventListener('pointermove', on); addEventListener('pointerup', off); addEventListener('pointercancel', off)
+  }
+  const firstId = items[0]?.id, lastId = items[items.length - 1]?.id
+  return (
+    <div className="order" ref={box} data-vaul-no-drag="">
+      {SLOTS.flatMap(([k, label]) => [
+        <h3 key={k} data-slot={k} className={'order-h slot-' + k}>{label}</h3>,
+        ...inSlot(k).map(it => (
+          <div key={it.id} data-slot={k} data-id={it.id} className={'order-row' + (held === it.id ? ' held' : '')}>
+            <span className="grip" onPointerDown={e => grab(it.id, e)} aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 5h10M3 8h10M3 11h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></span>
+            <span className="order-t">{it.text}</span>
+            <button className="x" aria-label={`Move ${it.text} earlier`} disabled={it.id === firstId && k === 'am'} onClick={() => step(it, -1)}><Arrow up /></button>
+            <button className="x" aria-label={`Move ${it.text} later`} disabled={it.id === lastId && k === 'eve'} onClick={() => step(it, 1)}><Arrow /></button>
+          </div>))])}
+    </div>
+  )
+}
+const Arrow = ({ up }: { up?: boolean }) => <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d={up ? 'M4 11l5-5 5 5' : 'M4 7l5 5 5-5'} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+
+/* Which way round files from each phone are written, remembered after the first time. */
+const SIDES = 'planner-phone-sides'
+const readSides = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(SIDES) || '{}') || {} } catch { return {} } }
+
 declare global { interface Window { __bip?: any } }
 
 export default function App() {
@@ -113,9 +162,14 @@ export default function App() {
   const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as Cur, newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', bKind: 'Train', bTitle: '', bTime: '', bCode: '', budA: '', budB: '' })
   const dd = (p: Partial<typeof d>) => setD(o => ({ ...o, ...p }))
   const [ed, setEd] = useState<Item | null>(null)
+  const [mg, setMg] = useState<(Backup & { flip: boolean; sure: boolean }) | null>(null), mergeIn = useRef<HTMLInputElement>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>(loadDrafts)
   useEffect(() => { saveDrafts(drafts) }, [drafts])
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
+
+  // Tapping Undo in a message isn't a tap outside the open panel. Noted as the tap starts, since the button is gone by the time it ends.
+  const onToast = useRef(false)
+  useEffect(() => { const f = (e: PointerEvent) => { onToast.current = !!(e.target as Element | null)?.closest?.('.toast') }; addEventListener('pointerdown', f, true); return () => removeEventListener('pointerdown', f, true) }, [])
 
   /* ---------- the phone's back button and gesture ---------- */
   // Each open panel is a step in the browser's history, so going back closes the panel, not the app.
@@ -157,9 +211,9 @@ export default function App() {
     return () => { removeEventListener('bip-ready', bip); removeEventListener('app-updated', upd) }
   }, [])
   useEffect(() => { // tidy away photos from deleted journal entries, a while after opening
-    const t = setTimeout(async () => { try { const used = new Set([...s.journal, ...Object.values(loadDrafts())].flatMap(j => j.photos)); for (const k of await allPhotoKeys()) if (!used.has(String(k)) && !urls.has(String(k))) await delPhoto(String(k)) } catch { /* not important */ } }, 20000)
+    const t = setTimeout(async () => { try { const used = new Set([...s.journal, ...s.bookings, ...Object.values(loadDrafts())].flatMap(j => j.photos)); for (const k of await allPhotoKeys()) if (!used.has(String(k)) && !fresh.has(String(k)) && !urls.has(String(k))) await delPhoto(String(k)) } catch { /* not important */ } }, 20000)
     return () => clearTimeout(t)
-  }, [s.journal])
+  }, [s.journal, s.bookings])
   useEffect(() => {
     const el = strip.current, b = el?.querySelector('[aria-current="date"]') as HTMLElement | null
     if (!el || !b || !el.clientWidth) return
@@ -208,13 +262,15 @@ export default function App() {
   const periodName = period === 'trip' ? curTrip!.name : period === 'month' ? `${MONL[selD.getMonth()]} ${selD.getFullYear()}` : 'all time'
   const spend = s.expenses.filter(e => !e.settle && inPer(e))
   const total = spend.reduce((n, e) => n + toU(e), 0)
-  const owe = s.expenses.reduce((n, e) => { const x = share(e), other = e.paid === 'a' ? 'b' : 'a'; return n + (e.paid === 'a' ? x[other] : -x[other]) }, 0)
+  const oweOf = (list: Exp[]) => list.reduce((n, e) => { const x = share(e), other = e.paid === 'a' ? 'b' : 'a'; return n + (e.paid === 'a' ? x[other] : -x[other]) }, 0)
+  const owe = oweOf(s.expenses)
   const nA = s.names.a.trim() || 'You', nB = s.names.b.trim() || 'Her'
   const isYou = (n: string) => n.toLowerCase() === 'you'
   const who = (k: 'a' | 'b') => k === 'a' ? nA : nB
   const owes = (n: string) => isYou(n) ? 'owe' : 'owes', poss = (n: string) => isYou(n) ? 'Your' : n + "'s", obj = (n: string) => isYou(n) ? 'you' : n
   const square = Math.abs(owe) < .005
-  const balance = square ? 'You’re all square' : owe > 0 ? `${nB} ${owes(nB)} ${obj(nA)} ${fd(owe)}` : `${nA} ${owes(nA)} ${obj(nB)} ${fd(-owe)}`
+  const balanceOf = (owe: number) => Math.abs(owe) < .005 ? 'You’re all square' : owe > 0 ? `${nB} ${owes(nB)} ${obj(nA)} ${fd(owe)}` : `${nA} ${owes(nA)} ${obj(nB)} ${fd(-owe)}`
+  const balance = balanceOf(owe)
   const catTot: Record<string, number> = {}; spend.forEach(e => { const k = e.cat || ''; catTot[k] = (catTot[k] || 0) + toU(e) })
   const maxC = Math.max(1, ...Object.values(catTot))
   const catRows = Object.keys(catTot).sort((a, b) => catTot[b] - catTot[a])
@@ -260,12 +316,7 @@ export default function App() {
     setSheet(null); say(`Logged ${inCur(d.cur, amt)}${d.cur === 'USD' ? '' : `, about ${fd(amtU)}`}`)
   }
   const settle = () => { const id = uid(), lock = (e: Exp): Exp => e.fx ? e : { ...e, fx: per(e.cur), lockedBy: id }; act({ expenses: [...s.expenses.map(lock), lock({ id, date: today, title: 'Settled up', cat: null, amount: Math.round(Math.abs(owe) * 100) / 100, cur: 'USD', paid: owe > 0 ? 'b' : 'a', split: 'other', settle: true })] }, 'Settled up. You’re all square.') }
-  // Deleting a settle-up frees the rates it locked, unless a later settle-up still covers those expenses.
-  const dropExpense = (e: Exp) => {
-    const later = e.settle ? s.expenses.slice(s.expenses.indexOf(e) + 1).find(x => x.settle) : undefined
-    const free = (x: Exp): Exp => { if (!e.settle || x.lockedBy !== e.id) return x; if (later) return { ...x, lockedBy: later.id }; const { fx: _f, lockedBy: _l, ...rest } = x; return rest }
-    act({ expenses: s.expenses.filter(z => z.id !== e.id).map(free) }, 'Expense deleted')
-  }
+  const removeExpense = (e: Exp) => act({ expenses: dropExpense(s.expenses, e.id), gone: [...s.gone, e.id] }, 'Expense deleted')
   const place = (b: Item, slot: string) => { up({ items: s.items.map(x => x.id === b.id ? { ...x, date: sel, slot } : x) }); setSheet(null); say(`Added to ${slotName(slot).toLowerCase()}`) }
   const toggle = (id: string) => { const done = { ...s.done }; if (done[id]) delete done[id]; else done[id] = true; up({ done }) }
   const openEdit = (it: Item) => { setEd({ ...it }); setSheet({ t: 'edit', id: it.id }) }
@@ -291,20 +342,53 @@ export default function App() {
     const text = out.join('\n')
     navigator.clipboard?.writeText(text).then(() => { setSheet(null); say('Plan copied. Paste it into notes or a message.') }, () => setSheet({ t: 'copy', text }))
   }
+  const deliver = async (file: File, title: string, shared: string, saved: string) => {
+    try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title }); say(shared); return } } catch (e: any) { if (e?.name === 'AbortError') { setToast(null); return } }
+    const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10000); say(saved)
+  }
   const backup = async () => {
     say('Making your backup…')
-    const text = await makeBackup(s), name = `planner-backup-${today}.json`
-    const file = new File([text], name, { type: 'application/json' })
-    try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Planner backup' }); say('Backup ready. Keep it somewhere safe, like Drive.'); return } } catch (e: any) { if (e?.name === 'AbortError') { setToast(null); return } }
-    const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 10000); say('Backup saved to your downloads')
+    await deliver(new File([await makeBackup(s)], `planner-backup-${today}.json`, { type: 'application/json' }), 'Planner backup', 'Backup ready. Keep it somewhere safe, like Drive.', 'Backup saved to your downloads')
+  }
+  // Android only lets apps share certain kinds of file, and plain text is one of them.
+  const sendMine = async () => {
+    say('Getting your entries ready…')
+    await deliver(new File([await makeBackup(s)], `planner-entries-${today}.txt`, { type: 'text/plain' }), 'Planner entries', 'Sent. They add it from More in their app.', 'File saved to your downloads. Send it in any chat.')
   }
   const restore = async (f: File) => {
-    const data = await readBackup(await f.text())
-    if (!data) { say('That file isn’t a planner backup'); return }
-    if (!confirm(`Replace everything in the app with this backup (${data.items.length} ideas, ${data.expenses.length} expenses, ${data.journal.length} journal entries)? You can undo this.`)) return
-    setSheet(null); act(data, 'Backup restored')
+    const b = parseBackup(await f.text())
+    if (!b) { say('That file isn’t a planner backup'); return }
+    const { data } = b, other = b.from && b.from !== phoneId() ? ' This file came from another phone: to add its entries to yours instead, press Cancel and use “Add a file from another phone”.' : ''
+    if (!confirm(`Replace everything in the app with this backup (${data.items.length} ideas, ${data.expenses.length} expenses, ${data.journal.length} journal entries)? You can undo this.${other}`)) return
+    const failed = await storePhotos(b.photos, Object.keys(b.photos))
+    setSheet(null); act(data, failed ? `Backup restored, but ${failed} photo${failed > 1 ? 's' : ''} didn’t fit` : 'Backup restored')
   }
+  const openMerge = async (f: File) => {
+    const b = parseBackup(await f.text())
+    if (!b) { say('That file isn’t from this app'); return }
+    const same = sameSide(s, b.data), a = b.data.names.a.trim().toLowerCase()
+    const flip = same !== null ? !same : b.from === phoneId() ? false : readSides()[b.from] ?? !(a !== 'you' && a === nA.toLowerCase())
+    setMg({ ...b, flip, sure: same !== null }); setSheet({ t: 'merge' })
+  }
+  const applyMerge = async () => {
+    if (!mg) return
+    const m = merge(s, mg.data, mg.flip), failed = await storePhotos(mg.photos, m.journal.flatMap(j => j.photos))
+    if (mg.from) try { localStorage.setItem(SIDES, JSON.stringify({ ...readSides(), [mg.from]: mg.flip })) } catch { /* it will ask again */ }
+    setSheet(null); act(m.data, failed ? `Added, but ${failed} photo${failed > 1 ? 's' : ''} didn’t fit on this phone` : 'Added to yours')
+  }
+  const addPhotos = async (input: HTMLInputElement, then: (ids: string[]) => void, max?: number, quality?: number) => {
+    const files = [...(input.files || [])].slice(0, 12); input.value = ''; if (!files.length) return
+    say(`Adding ${files.length} photo${files.length > 1 ? 's' : ''}…`)
+    const ids: string[] = []; let bad = false
+    for (const f of files) { try { const b = await compress(f, max, quality), id = await putPhoto(b); urls.set(id, URL.createObjectURL(b)); ids.push(id) } catch { bad = true } }
+    then(ids); if (bad) say('A photo couldn’t be saved. The phone may be out of space.'); else setToast(null)
+  }
+  const moveItem = (id: string, slot: string, before: string | null) => setS(o => {
+    const it = o.items.find(i => i.id === id); if (!it || before === id) return o
+    const rest = o.items.filter(i => i.id !== id), at = before ? rest.findIndex(i => i.id === before) : -1
+    rest.splice(at < 0 ? rest.length : at, 0, { ...it, slot }); return { ...o, items: rest }
+  })
 
   /* ---------- the header ---------- */
   const titleFor = () => {
@@ -364,14 +448,16 @@ export default function App() {
 
       {s.bookings.filter(b => b.date === sel).map(b => (
         <div key={b.id} className="booking">
-          <span className="kind">{b.kind}</span>
-          <span className="grow"><span className="pen">{b.title}</span>{(b.time || b.code) && <span className="mute small">{[b.time, b.code && `Booking ${b.code}`].filter(Boolean).join(', ')}</span>}</span>
+          <button className="booking-main" onClick={() => setSheet({ t: 'ticket', id: b.id })}>
+            <span className="kind">{b.kind}</span>
+            <span className="grow"><span className="pen">{b.title}</span><span className="mute small">{[b.time, b.code && `Booking ${b.code}`].filter(Boolean).join(', ')}{(b.time || b.code) && '. '}{b.photos.length ? `Show ticket${b.photos.length > 1 ? 's' : ''}` : 'Add a ticket photo'}</span></span>
+          </button>
           <button className="x" aria-label={`Delete booking ${b.title}`} onClick={() => act({ bookings: s.bookings.filter(z => z.id !== b.id) }, 'Booking deleted')}><X /></button>
         </div>))}
 
       {SLOTS.map(([k, label]) => { const its = onDay.filter(i => i.slot === k); return (
         <div key={k} className={'slot slot-' + k}>
-          <h2><span>{label}</span><span className="count">{its.length ? `${its.length} planned` : ''}</span></h2>
+          <h2><span>{label}</span><span className="count">{its.length ? `${its.length} planned` : ''}</span>{its.length > 1 && <button className="reorder" onClick={() => setSheet({ t: 'order' })} aria-label={`Reorder ${label.toLowerCase()} plans`}>Reorder</button>}</h2>
           {its.map(it => { const done = !!s.done[it.id], col = (L(it.label) || { color: '#6B7A8F' }).color, twin = onDay.find(o => o !== it && o.text.trim().toLowerCase() === it.text.trim().toLowerCase()); return (
             <div key={it.id} className={'line' + (done ? ' is-done' : '')}>
               <button className="tick" aria-pressed={done} aria-label={done ? `Mark ${it.text} not done` : `Mark ${it.text} done`} onClick={() => toggle(it.id)}>{done ? <Stamp id={it.id} /> : <span className="check" aria-hidden="true" />}</button>
@@ -473,7 +559,7 @@ export default function App() {
             <div key={e.id} className="exp">
               <span className="grow"><span className="pen">{e.settle ? 'Settled up' : e.title}</span><span className="mute small">{(e.settle ? '' : C(e.cat).name + ', ') + splitText(e)}</span></span>
               <span className="num-col"><span className="pen num">{fd(toU(e))}</span>{e.cur !== 'USD' && <span className="mute small num">{inCur(e.cur, e.amount)}</span>}</span>
-              <button className="x" aria-label={`Delete ${e.title}`} onClick={() => dropExpense(e)}><X /></button>
+              <button className="x" aria-label={`Delete ${e.title}`} onClick={() => removeExpense(e)}><X /></button>
             </div>))}
         </div>))}
 
@@ -502,7 +588,7 @@ export default function App() {
           {s.journal.filter(j => j.date === x).map(j => (
             <article key={j.id} className="entry">
               <div className="entry-top"><p className="who" style={{ color: j.who === 'a' ? 'var(--sky-ink)' : 'var(--dusk-ink)' }}>{who(j.who)}</p>
-                <button className="x" aria-label={`Delete ${who(j.who)}'s entry from ${short(x)}`} onClick={() => act({ journal: s.journal.filter(z => z.id !== j.id) }, 'Entry deleted')}><X /></button></div>
+                <button className="x" aria-label={`Delete ${who(j.who)}'s entry from ${short(x)}`} onClick={() => act({ journal: s.journal.filter(z => z.id !== j.id), gone: [...s.gone, j.id] }, 'Entry deleted')}><X /></button></div>
               {j.text && <p className="entry-t">{j.text}</p>}
               {!!j.photos.length && <div className="photos">{j.photos.map(p => <Photo key={p} id={p} alt={`Photo from ${short(x)}`} />)}</div>}
             </article>))}
@@ -517,6 +603,7 @@ export default function App() {
       {l && <span className="tag" style={{ borderColor: l.color }}>{l.tag}</span>}
       <span className="grow"><span className="pen">{b.text}</span>{via(b) && <span className="mute small">{via(b)}</span>}</span>
     </button>) }
+  const tk = sheet?.t === 'ticket' ? s.bookings.find(b => b.id === sheet.id) : sheet?.t === 'photo' ? s.bookings.find(b => b.id === sheet.of) : undefined
   const det = sheet?.t === 'detail' ? s.items.find(i => i.id === sheet.id) : undefined
   const choose = <T extends string>(cur: T, opts: [T, string][], set: (v: T) => void, label: string) => (
     <div className="seg" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} aria-pressed={cur === v} onClick={() => set(v)}>{l}</button>)}</div>)
@@ -588,13 +675,7 @@ export default function App() {
     if (sheet.t === 'journal') return <>
       {choose(jd.who, [['a', nA], ['b', nB]], v => { dd({ jWho: v }); setJd(sel, x => ({ ...x, who: v })) }, 'Who is writing')}
       <label className="field">What happened today?<textarea value={jd.text} placeholder="Best thing we ate, what made us laugh" onChange={e => { const v = e.target.value; setJd(sel, x => ({ ...x, text: v })) }} /></label>
-      <label className="btn full dashed">Add photos<input type="file" accept="image/*" multiple className="vh" onChange={async e => {
-        const files = [...(e.target.files || [])].slice(0, 12); e.target.value = ''; if (!files.length) return
-        say(`Adding ${files.length} photo${files.length > 1 ? 's' : ''}…`)
-        const added: { id: string; url: string }[] = []
-        for (const f of files) { try { const b = await compress(f); const id = await putPhoto(b); const url = URL.createObjectURL(b); urls.set(id, url); added.push({ id, url }) } catch { say('A photo couldn’t be saved. The phone may be out of space.') } }
-        setJd(sel, x => ({ ...x, photos: [...x.photos, ...added.map(a => a.id)] })); setToast(null)
-      }} /></label>
+      <label className="btn full dashed">Add photos<input type="file" accept="image/*" multiple className="vh" onChange={e => { addPhotos(e.currentTarget, ids => setJd(sel, x => ({ ...x, photos: [...x.photos, ...ids] }))) }} /></label>
       {!!jd.photos.length && <div className="photos">{jd.photos.map(p => <Photo key={p} id={p} alt="Photo to add" />)}</div>}
       <button className="btn primary full" onClick={() => { if (!hasDraft) { say('Write something or add a photo'); return } up({ journal: [...s.journal, { id: uid(), date: sel, who: jd.who, text: jd.text.trim(), photos: jd.photos } as Entry] }); dropDraft(sel); setSheet(null); say('Saved to your journal') }}>Save entry</button>
       {hasDraft && <><p className="mute small">You can close this and finish later. What you've written is kept.</p><button className="link" onClick={() => { if (confirm('Throw away this unfinished entry?')) { dropDraft(sel); setSheet(null) } }}>Throw it away</button></>}
@@ -604,7 +685,7 @@ export default function App() {
       <label className="field">What<input value={d.bTitle} placeholder="Train to Hong Kong West Kowloon" onChange={e => dd({ bTitle: e.target.value })} /></label>
       <div className="two"><label className="field">Time<input value={d.bTime} placeholder="10:15" onChange={e => dd({ bTime: e.target.value })} /></label><label className="field">Booking code<input value={d.bCode} placeholder="Optional" onChange={e => dd({ bCode: e.target.value })} /></label></div>
       <p className="mute small">It shows at the top of {short(sel)}.</p>
-      <button className="btn primary full" onClick={() => { if (!d.bTitle.trim()) { say('Say what the booking is'); return } up({ bookings: [...s.bookings, { id: uid(), date: sel, kind: d.bKind, title: d.bTitle.trim().slice(0, 120), time: d.bTime.trim(), code: d.bCode.trim() }] }); setSheet(null); say('Booking added') }}>Save booking</button>
+      <button className="btn primary full" onClick={() => { if (!d.bTitle.trim()) { say('Say what the booking is'); return } const id = uid(); up({ bookings: [...s.bookings, { id, date: sel, kind: d.bKind, title: d.bTitle.trim().slice(0, 120), time: d.bTime.trim(), code: d.bCode.trim(), photos: [] }] }); setSheet({ t: 'ticket', id }); say('Booking added') }}>Save booking</button>
     </>
     if (sheet.t === 'detail' && det) { const dr = directions(det), l = L(det.label); return <>
       <p className="mute small">{l ? l.name + ', ' : ''}{det.date ? `${short(det.date)}, ${slotName(det.slot).toLowerCase()}` : 'In your ideas'}</p>
@@ -636,9 +717,15 @@ export default function App() {
     </>
     if (sheet.t === 'more') return <>
       <div className="more-group">
+        <h3 className="date-h">Two phones</h3>
+        <p className="small">Each of you logs on your own phone. Send your file in any chat, and the other person adds it here. Nothing is replaced or counted twice.</p>
+        <div className="two"><button className="btn primary" onClick={sendMine}>Send my entries</button><button className="btn" onClick={() => mergeIn.current?.click()}>Add a file from another phone</button></div>
+      </div>
+      <div className="more-group">
         <h3 className="date-h">Keep your data safe</h3>
         <p className="small">Everything is saved on this phone only. A backup file holds your plans, money, journal and photos, and moves them to another phone.</p>
         <div className="two"><button className="btn primary" onClick={backup}>Save backup</button><button className="btn" onClick={() => fileIn.current?.click()}>Restore backup</button></div>
+        <input ref={mergeIn} type="file" className="vh" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) openMerge(f) }} />
         <input ref={fileIn} type="file" className="vh" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) restore(f) }} />
       </div>
       <div className="more-group">
@@ -671,6 +758,43 @@ export default function App() {
       <button className="btn primary full" onClick={() => { const b = { ...s.budgets }; if (na > 0 || nb > 0) b[budgetKey] = { a: na > 0 ? Math.round(na * 100) / 100 : null, b: nb > 0 ? Math.round(nb * 100) / 100 : null, cur: 'USD' }; else delete b[budgetKey]; up({ budgets: b }); setSheet(null); say(na > 0 || nb > 0 ? 'Budgets saved' : 'Budgets cleared') }}>Save budgets</button>
       {(bud?.a || bud?.b) && <button className="btn full" onClick={() => { const b = { ...s.budgets }; delete b[budgetKey]; act({ budgets: b }, 'Budgets removed'); setSheet(null) }}>Remove these budgets</button>}
     </> }
+    if (sheet.t === 'order') return <>
+      <p className="small">Drag a handle or tap the arrows. Directions and the Google Maps route follow this order.</p>
+      <Order items={onDay} move={moveItem} />
+      <button className="btn primary full" onClick={() => setSheet(null)}>Done</button>
+    </>
+    if (sheet.t === 'ticket' && tk) return <>
+      <p className="mute small">{tk.kind}, {long(tk.date)}{tk.time ? `, ${tk.time}` : ''}</p>
+      {tk.code && <p className="via-box"><span className="small">Booking code</span><span className="ticket-code">{tk.code}</span></p>}
+      {tk.photos.map((p, i) => (
+        <div key={p} className="ticket">
+          <button className="ticket-open" aria-label={`Show ticket ${i + 1} full screen`} onClick={() => setSheet({ t: 'photo', id: p, of: tk.id })}><Photo id={p} alt={`Ticket ${i + 1} for ${tk.title}`} /></button>
+          <button className="link" onClick={() => act({ bookings: s.bookings.map(b => b.id === tk.id ? { ...b, photos: b.photos.filter(x => x !== p) } : b) }, 'Photo removed')}>Remove this photo</button>
+        </div>))}
+      {!!tk.photos.length && <p className="mute small">Tap a photo to show it full screen. It opens with no signal.</p>}
+      <label className={'btn full dashed' + (tk.photos.length ? '' : ' primary')}>{tk.photos.length ? 'Add another photo' : 'Add a photo of the ticket'}<input type="file" accept="image/*" multiple className="vh" onChange={e => { addPhotos(e.currentTarget, ids => setS(o => ({ ...o, bookings: o.bookings.map(b => b.id === tk.id ? { ...b, photos: [...b.photos, ...ids].slice(0, 12) } : b) })), 2400, 0.92) }} /></label>
+      {!tk.photos.length && <p className="mute small">A photo or screenshot of the QR code or confirmation. If your ticket is a PDF, open it and take a screenshot. Bring the original too, in case someone asks for it.</p>}
+    </>
+    if (sheet.t === 'photo') return <div className="full-photo"><Photo id={sheet.id} alt="Ticket, full screen" /></div>
+    if (sheet.t === 'merge' && mg) { const m = merge(s, mg.data, mg.flip), first = m.expenses.find(e => !e.settle) || m.expenses[0], pics = m.journal.reduce((n, j) => n + j.photos.length, 0), th = mg.data, at = new Date(mg.saved)
+      const same = th.rate === s.rate && th.hkd === s.hkd && th.mop === s.mop
+      return <>
+        <p className="mute small">{isNaN(+at) ? 'From another phone.' : `Made ${short(iso(at))} at ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`} This only adds spending and journal entries. Your plans, bookings and budgets stay as they are.</p>
+        {!m.count ? <><p className="pen">You already have everything in this file.</p><button className="btn full" onClick={() => setSheet({ t: 'more' })}>Back</button></> : <>
+          {!mg.sure && <><span className="small">Whose phone is this file from?</span>
+            {choose(mg.flip ? 'b' : 'a', [['b', isYou(nB) ? 'The other person' : nB], ['a', isYou(nA) ? 'Mine' : nA]], v => setMg({ ...mg, flip: v === 'b' }), 'Whose phone is this file from')}
+            {first && <p className="small">Check it looks right: {first.settle ? `${who(first.paid)} paid ${fd(toU(first))} back` : `${who(first.paid)} paid for ${first.title}, ${inCur(first.cur, first.amount)}`}. If that's the wrong person, switch it above.</p>}</>}
+          {!!m.expenses.length && <><h3 className="date-h">{m.expenses.length} new expense{m.expenses.length > 1 ? 's' : ''}</h3>
+            {m.expenses.slice(0, 5).map(e => <p key={e.id} className="mg-row"><span className="grow"><span className="pen">{e.settle ? 'Settled up' : e.title}</span><span className="mute small">{short(e.date)}, {splitText(e)}</span></span><span className="pen num">{inCur(e.cur, e.amount)}</span></p>)}
+            {m.expenses.length > 5 && <p className="mute small">And {m.expenses.length - 5} more.</p>}</>}
+          {!!m.journal.length && <p className="pen">{m.journal.length} new journal entr{m.journal.length > 1 ? 'ies' : 'y'}{pics ? `, with ${pics} photo${pics > 1 ? 's' : ''}` : ''}</p>}
+          {!!(m.removed.length + m.removedEntries.length) && <p className="note-box">Deleted on that phone, so removed here too: {[...m.removed.map(e => e.title), ...m.removedEntries.map(j => `${who(j.who)}'s journal entry from ${short(j.date)}`)].join(', ')}.</p>}
+          {!!(m.expenses.length + m.removed.length) && <p className="via-box"><span className="small">Balance</span><span className="pen">{balanceOf(oweOf(s.expenses))}, then {balanceOf(oweOf(m.data.expenses)).replace(/^You’re/, 'you’re')}</span></p>}
+          {m.bothSettled && <p className="note-box">You've each logged a settle-up the other doesn't have. If it was the same payment, delete one of them after adding.</p>}
+          {!same && <p className="mute small">That phone uses different exchange rates (RMB {th.rateStr}, HK$ {th.hkdStr}, MOP {th.mopStr}). Use the same ones on both, or your balances won't match.</p>}
+          <button className="btn primary full" onClick={applyMerge}>Add to mine</button>
+        </>}
+      </> }
     if (sheet.t === 'copy') return <>
       <p className="small">Copying was blocked here. Select the text below and copy it.</p>
       <textarea className="copy-box" readOnly value={sheet.text} onFocus={e => e.currentTarget.select()} />
@@ -679,7 +803,7 @@ export default function App() {
   }
   const titles: Record<string, string> = {
     add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
-    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', copy: 'Your plan as text', budget: budgetKey === 'month' ? 'Monthly budgets' : `Budgets for ${curTrip?.name || 'this trip'}`
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed && s.items.some(i => i.id === ed.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', copy: 'Your plan as text', budget: budgetKey === 'month' ? 'Monthly budgets' : `Budgets for ${curTrip?.name || 'this trip'}`
   }
 
   const tabs = (wide ? [['day', 'Day'], ['money', 'Money'], ['journal', 'Journal']] : [['day', 'Day'], ['cal', 'Calendar'], ['money', 'Money'], ['journal', 'Journal']]) as [View, string][]
@@ -699,7 +823,7 @@ export default function App() {
       </nav>
 
       <Drawer open={!!sheet} onOpenChange={o => { if (!o) setSheet(null) }} shouldScaleBackground={false}>
-        <DrawerContent className="drawer">
+        <DrawerContent className={'drawer' + (sheet?.t === 'photo' ? ' full' : '')} onPointerDownOutside={e => { if (onToast.current) e.preventDefault() }}>
           <div className="drawer-in">
             <DrawerTitle className="drawer-t">{sheet ? titles[sheet.t] : ''}</DrawerTitle>
             <DrawerDescription className="vh">Make your choice, then close this panel.</DrawerDescription>

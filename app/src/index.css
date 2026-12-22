@@ -283,3 +283,33 @@ input[type=date] { min-width: 0; width: 100%; }
 .legend li { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
 .legend i.left { box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Undo sat against the edge: let the message take the width it needs */
+.toast { width: max-content; }
+.toast button { flex: none; }
+
+/* Tickets on bookings */
+.booking-main { flex: 1; display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+.ticket { display: grid; gap: 2px; justify-items: start; }
+.ticket-open { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #fff; }
+.ticket-open img { display: block; width: 100%; max-height: 46dvh; object-fit: contain; }
+.ticket-code { font: 700 26px/1.1 "Barlow Condensed", sans-serif; letter-spacing: .04em; overflow-wrap: anywhere; user-select: text; }
+.drawer.full { height: 100dvh; max-height: 100dvh; margin-top: 0; border-radius: 0; padding-top: env(safe-area-inset-top); }
+.drawer.full .drawer-in { flex: 1; max-width: none; }
+.full-photo { flex: 1 1 0 !important; min-height: 0; display: grid; place-items: center; background: #fff; border-radius: 12px; padding: 8px; }
+.full-photo img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+
+/* Reordering a day */
+.reorder { flex: none; min-height: 40px; margin: -10px 0; padding: 0 2px 0 6px; border: 0; background: none; color: inherit; font: 600 14px Barlow, sans-serif; text-decoration: underline; text-underline-offset: 3px; }
+.order { display: grid; gap: 6px; }
+.order-h { margin: 6px 0 0; padding: 7px 12px; border-radius: 10px; font-size: 18px; font-weight: 700; line-height: 1.1; }
+.order-h.slot-am { color: var(--dawn-ink); } .order-h.slot-pm { color: var(--sky-ink); } .order-h.slot-eve { color: var(--dusk-ink); }
+.order-row { display: flex; align-items: center; min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.order-row.held { border-color: var(--pri); box-shadow: 0 4px 14px rgba(20, 40, 70, .18); }
+.order-t { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grip { flex: none; width: 44px; height: 46px; display: grid; place-items: center; color: var(--mute); cursor: grab; touch-action: none; user-select: none; }
+.order-row .x { width: 44px; height: 46px; color: var(--ink); }
+.order-row .x:disabled { opacity: .3; }
+
+/* Adding a file from another phone */
+.mg-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }

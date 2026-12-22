@@ -14,7 +14,7 @@ export type Exp = { id: string; date: string; title: string; cat: string | null;
   /* Once settled up, an expense keeps the rate it was settled at (fx, per US dollar), so a later rate change can't reopen the debt. */
   fx?: number; lockedBy?: string }
 export type Entry = { id: string; date: string; who: 'a' | 'b'; text: string; photos: string[] }
-export type Booking = { id: string; date: string; kind: string; title: string; time: string; code: string }
+export type Booking = { id: string; date: string; kind: string; title: string; time: string; code: string; photos: string[] }
 export type Trip = { id: string; name: string; start: string; end: string }
 export type Data = {
   v: 2; items: Item[]; labels: Label[]; dayLabels: Record<string, string>; done: Record<string, boolean>
@@ -22,6 +22,8 @@ export type Data = {
   rate: number; rateStr: string; hkd: number; hkdStr: string; mop: number; mopStr: string; period: 'trip' | 'month' | 'all'
   budgets: Record<string, Budget>  // 'trip:<id>' for a trip, 'month' for every month
   journal: Entry[]; trips: Trip[]
+  gone: string[]   // ids of deleted expenses and entries, so adding someone's file can't bring them back
+  locks: true      // settled expenses have their rates locked (older data gets this once, in clean())
 }
 
 export const KEY = 'planner-v2', OLD_KEY = 'china-trip-planner-v1'
@@ -51,12 +53,13 @@ export function blank(): Data {
   return {
     v: 2, items: [], labels: DEFAULT_LABELS.map(l => ({ ...l })), dayLabels: {}, done: {}, bookings: [],
     cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' },
-    rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', mop: 8.03, mopStr: '8.03', period: 'trip', journal: [], trips: [], budgets: {}
+    rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', mop: 8.03, mopStr: '8.03', period: 'trip', journal: [], trips: [], budgets: {}, gone: [], locks: true
   }
 }
 
 const str = (v: unknown, n: number) => typeof v === 'string' ? v.slice(0, n) : ''
 const arr = (v: unknown): any[] => Array.isArray(v) ? v : []
+const okId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,40}$/.test(v)
 const color = (v: unknown, f: string) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : f
 
 /* Turn the first version's saved plan ({start, end, items with day numbers}) into this version's data. */
@@ -91,7 +94,7 @@ export function clean(o: any): Data | null {
   })
   for (const [k, v] of Object.entries(o.dayLabels || {})) if (isDate(k) && lids.has(v as string)) d.dayLabels[k] = v as string
   for (const [k, v] of Object.entries(o.done || {})) if (v === true) d.done[k] = true
-  d.bookings = arr(o.bookings).filter(b => b && isDate(b.date) && typeof b.title === 'string').map(b => ({ id: id(b.id), date: b.date, kind: str(b.kind, 20) || 'Other', title: b.title.slice(0, 120), time: str(b.time, 40), code: str(b.code, 60) }))
+  d.bookings = arr(o.bookings).filter(b => b && isDate(b.date) && typeof b.title === 'string').map(b => ({ id: id(b.id), date: b.date, kind: str(b.kind, 20) || 'Other', title: b.title.slice(0, 120), time: str(b.time, 40), code: str(b.code, 60), photos: arr(b.photos).filter(okId).slice(0, 12) }))
   const DEF_SLOT: Record<string, number> = { food: 0, trans: 1, shop: 2, fun: 3, stay: 4 }, used = new Set<number>()
   d.cats = arr(o.cats).filter(c => c && typeof c.name === 'string').map(c => {
     let slot = Number.isInteger(c.slot) && c.slot >= -1 && c.slot < 8 ? c.slot : DEF_SLOT[c.id] ?? -2
@@ -111,15 +114,16 @@ export function clean(o: any): Data | null {
   d.mop = num(o.mop, 8.03); d.mopStr = str(o.mopStr, 12) || String(d.mop)
   // Debts settled before rates were locked: lock them now, at the current rates.
   let by = ''
-  for (let i = d.expenses.length - 1; i >= 0; i--) { const e = d.expenses[i]; if (e.settle) by = e.id; if (by && !e.fx) d.expenses[i] = { ...e, fx: rateOf(d, e.cur), lockedBy: by } }
+  if (o.locks !== true) for (let i = d.expenses.length - 1; i >= 0; i--) { const e = d.expenses[i]; if (e.settle) by = e.id; if (by && !e.fx) d.expenses[i] = { ...e, fx: rateOf(d, e.cur), lockedBy: by } }
   d.period = ['trip', 'month', 'all'].includes(o.period) ? o.period : 'trip'
-  d.journal = arr(o.journal).filter(j => j && isDate(j.date)).map(j => ({ id: id(j.id), date: j.date, who: j.who === 'b' ? 'b' : 'a', text: str(j.text, 5000), photos: arr(j.photos).filter(p => typeof p === 'string').slice(0, 24) }))
+  d.journal = arr(o.journal).filter(j => j && isDate(j.date)).map(j => ({ id: id(j.id), date: j.date, who: j.who === 'b' ? 'b' : 'a', text: str(j.text, 5000), photos: arr(j.photos).filter(okId).slice(0, 24) }))
   for (const [k, v] of Object.entries(o.budgets || {})) {
     if (k !== 'month' && !/^trip:[\w-]{1,40}$/.test(k)) continue
     const n = (x: any) => typeof x === 'number' && isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null
     const inUsd = (v as any)?.cur === 'USD', conv = (x: number | null) => x === null ? null : inUsd ? x : Math.round(x / d.rate * 100) / 100
     const b: Budget = { a: conv(n((v as any)?.a)), b: conv(n((v as any)?.b)), cur: 'USD' }; if (b.a || b.b) d.budgets[k] = b
   }
+  d.gone = [...new Set(arr(o.gone).filter(okId))].slice(-3000)
   d.trips = arr(o.trips).filter(t => t && isDate(t.start) && isDate(t.end)).map(t => ({ id: id(t.id), name: str(t.name, 60) || 'Trip', start: t.start, end: t.end >= t.start ? t.end : t.start }))
   return d
 }
@@ -159,40 +163,105 @@ function db(): Promise<IDBDatabase> {
   return dbp
 }
 const tx = async <T,>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) => { const d = await db(); return new Promise<T>((res, rej) => { const r = f(d.transaction('photos', mode).objectStore('photos')); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }) }
-export const putPhoto = async (blob: Blob, id = uid()) => { await tx('readwrite', s => s.put(blob, id)); return id }
+/* Photos stored since the app opened. The tidy-up leaves these alone: what they belong to may not be saved yet. */
+export const fresh = new Set<string>()
+export const putPhoto = async (blob: Blob, id = uid()) => { fresh.add(id); await tx('readwrite', s => s.put(blob, id)); return id }
 export const getPhoto = (id: string) => tx<Blob | undefined>('readonly', s => s.get(id))
 export const delPhoto = (id: string) => tx('readwrite', s => s.delete(id))
 export const allPhotoKeys = () => tx<IDBValidKey[]>('readonly', s => s.getAllKeys())
 
-/* Shrink a photo to at most 1600px on its long side, as a JPEG, so the journal doesn't fill the phone. */
-export async function compress(file: File): Promise<Blob> {
+/* Shrink a photo to a JPEG at most `max` px on its long side, so photos don't fill the phone. Tickets use a gentler setting to keep QR codes sharp. */
+export async function compress(file: File, max = 1600, quality = 0.82): Promise<Blob> {
   try {
-    const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
+    const bmp = await createImageBitmap(file), k = Math.min(1, max / Math.max(bmp.width, bmp.height))
     const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k)
-    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
-    return await new Promise<Blob>((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('no blob')), 'image/jpeg', 0.82))
+    const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height) // see-through images would turn black
+    g.drawImage(bmp, 0, 0, c.width, c.height)
+    return await new Promise<Blob>((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('no blob')), 'image/jpeg', quality))
   } catch { return file }
 }
 const toDataURL = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = () => rej(r.error); r.readAsDataURL(b) })
 
 /* ---------- backup files ---------- */
-export async function makeBackup(d: Data): Promise<string> {
-  const photos: Record<string, string> = {}
-  for (const j of d.journal) for (const p of j.photos) { try { const b = await getPhoto(p); if (b) photos[p] = await toDataURL(b) } catch { /* skip a photo that can't be read */ } }
-  return JSON.stringify({ app: 'planner', v: 2, saved: new Date().toISOString(), data: d, photos })
+/* A name for this phone, so a file can say which phone it came from. Not part of the data, so a backup never copies it. */
+export function phoneId(): string {
+  try { let p = localStorage.getItem('planner-phone'); if (!okId(p)) { p = uid(); localStorage.setItem('planner-phone', p) } return p } catch { return '' }
 }
 
-/* Read a backup from this version, or from the first version of the app (its plan is moved over). */
-export async function readBackup(text: string): Promise<Data | null> {
+export async function makeBackup(d: Data): Promise<string> {
+  const photos: Record<string, string> = {}
+  for (const p of new Set([...d.journal, ...d.bookings].flatMap(x => x.photos))) { try { const b = await getPhoto(p); if (b) photos[p] = await toDataURL(b) } catch { /* skip a photo that can't be read */ } }
+  return JSON.stringify({ app: 'planner', v: 2, from: phoneId(), saved: new Date().toISOString(), data: d, photos })
+}
+
+export type Backup = { data: Data; photos: Record<string, string>; from: string; saved: string }
+/* Read a backup from this version, or from the first version of the app (its plan is moved over). Photos aren't stored until storePhotos(). */
+export function parseBackup(text: string): Backup | null {
   let o: any; try { o = JSON.parse(text) } catch { return null }
-  if (o && o.v === 2 && o.data) {
-    const d = clean(o.data); if (!d) return null
-    for (const [id, url] of Object.entries(o.photos || {})) {
-      if (typeof url !== 'string' || !url.startsWith('data:image/')) continue
-      try { await putPhoto(await (await fetch(url)).blob(), id) } catch { /* skip */ }
-    }
-    return d
+  if (!o || typeof o !== 'object') return null
+  if (o.v === 2 && o.data) {
+    const data = clean(o.data); if (!data) return null
+    const photos: Record<string, string> = {}
+    for (const [id, url] of Object.entries(o.photos || {})) if (okId(id) && typeof url === 'string' && url.startsWith('data:image/')) photos[id] = url
+    return { data, photos, from: okId(o.from) ? o.from : '', saved: str(o.saved, 40) }
   }
-  const plan = o && typeof o === 'object' && o.plan && typeof o.plan === 'object' ? o.plan : o
-  return fromOld(plan)
+  const data = fromOld(o.plan && typeof o.plan === 'object' ? o.plan : o)
+  return data && { data, photos: {}, from: '', saved: '' }
+}
+/* Store a file's photos on this phone, leaving ones it already has. Returns how many couldn't be stored. */
+export async function storePhotos(photos: Record<string, string>, ids: string[]): Promise<number> {
+  let failed = 0
+  for (const id of new Set(ids)) {
+    if (!photos[id]) continue
+    fresh.add(id)
+    try { if (!await getPhoto(id)) await putPhoto(await (await fetch(photos[id])).blob(), id) } catch { failed++ }
+  }
+  return failed
+}
+
+/* ---------- two phones, one set of expenses and journal entries ---------- */
+/* Remove an expense. Removing a settle-up frees the rates it locked, unless a later settle-up takes them over. */
+export function dropExpense(list: Exp[], id: string): Exp[] {
+  const at = list.findIndex(e => e.id === id); if (at < 0) return list
+  const later = list[at].settle ? list.slice(at + 1).find(e => e.settle) : undefined
+  return list.filter(e => e.id !== id).map(e => e.lockedBy !== id ? e : later ? { ...e, lockedBy: later.id } : unlock(e))
+}
+const unlock = (e: Exp): Exp => { const { fx: _f, lockedBy: _l, ...rest } = e; return rest }
+
+/* "You" is a different person on each phone. Entries both phones have show whether the file is written the other way round; null if there are none. */
+export function sameSide(mine: Data, theirs: Data): boolean | null {
+  const m = new Map<string, string>([...mine.expenses.map(e => [e.id, e.paid] as [string, string]), ...mine.journal.map(j => [j.id, j.who] as [string, string])])
+  let same = 0, other = 0
+  for (const [id, w] of [...theirs.expenses.map(e => [e.id, e.paid]), ...theirs.journal.map(j => [j.id, j.who])]) if (m.has(id)) m.get(id) === w ? same++ : other++
+  return same === other ? null : same > other
+}
+
+/* Add the expenses and journal entries in someone's file to mine, matching by id so nothing is added twice.
+   What either of us deleted stays deleted. Plans, bookings, budgets, names and rates stay as they are here. */
+export function merge(mine: Data, theirs: Data, flip: boolean) {
+  const side = (w: 'a' | 'b'): 'a' | 'b' => flip ? (w === 'a' ? 'b' : 'a') : w
+  const mineGone = new Set(mine.gone), theirGone = new Set(theirs.gone)
+  const isNew = (list: { id: string }[]) => { const have = new Set(list.map(x => x.id)); return (x: { id: string }) => !have.has(x.id) && !mineGone.has(x.id) }
+  const cats = [...mine.cats], swap: Record<string, string> = {}
+  const expenses = theirs.expenses.filter(isNew(mine.expenses)).map(e => ({ ...e, paid: side(e.paid) }))
+  for (const e of expenses) {
+    if (!e.cat || e.settle || swap[e.cat] || cats.some(c => c.id === e.cat)) continue
+    const t = theirs.cats.find(c => c.id === e.cat); if (!t) continue
+    const twin = cats.find(c => c.name.trim().toLowerCase() === t.name.trim().toLowerCase())
+    if (twin) swap[e.cat] = twin.id; else cats.push({ ...t, slot: freeSlot(cats) })
+  }
+  for (const e of expenses) if (e.cat && swap[e.cat]) e.cat = swap[e.cat]
+  const journal = theirs.journal.filter(isNew(mine.journal)).map(j => ({ ...j, who: side(j.who) }))
+  const removed = mine.expenses.filter(e => theirGone.has(e.id)), removedEntries = mine.journal.filter(j => theirGone.has(j.id))
+
+  // An expense settled on the other phone takes on the rate it was settled at there.
+  const other = new Map(theirs.expenses.map(e => [e.id, e]))
+  let all: Exp[] = [...mine.expenses.map(e => { const t = other.get(e.id); return !e.fx && t?.fx ? { ...e, fx: t.fx, lockedBy: t.lockedBy } : e }), ...expenses]
+  for (const e of removed) all = dropExpense(all, e.id)
+  const settles = new Set(all.filter(e => e.settle).map(e => e.id))
+  all = all.map(e => e.lockedBy && !settles.has(e.lockedBy) ? unlock(e) : e)
+
+  const data: Data = { ...mine, cats, expenses: all, journal: [...mine.journal.filter(j => !theirGone.has(j.id)), ...journal], gone: [...new Set([...mine.gone, ...theirs.gone])].slice(-3000) }
+  const bothSettled = expenses.some(e => e.settle) && mine.expenses.some(e => e.settle && !other.has(e.id) && !theirGone.has(e.id))
+  return { data, expenses, journal, removed, removedEntries, bothSettled, count: expenses.length + journal.length + removed.length + removedEntries.length }
 }

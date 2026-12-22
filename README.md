@@ -5,8 +5,10 @@ Live at **https://jazon3.github.io/trip-planner/**.
 
 - **Day:** morning, afternoon and evening plans; tap the circle to stamp something done; an Up next card with directions on today.
 - **Calendar:** any month, with trips shaded and coloured dots for what's planned.
-- **Money:** shared spending for two people in RMB or HK dollars, shown in RMB and US dollars, with your own categories and a running "who owes whom".
+- **Money:** shared spending for two people in RMB, HK dollars, Macau patacas or US dollars, shown in US dollars at your own rates, with a budget pie each, your own categories and a running "who owes whom".
 - **Journal:** a few lines and photos for each day, from either of you.
+- **Bookings:** trains, flights and hotels on their day, with ticket photos that open offline.
+- **Two phones:** each person logs on their own phone and sends a file; the other adds it from More. Entries are matched by id, so nothing is counted twice, and deleted entries stay deleted.
 - **More (⋯):** save or restore a backup file, copy a trip's plan as text, and add or change trips.
 
 Everything is saved on the phone only (plans in local storage, photos in IndexedDB). Save a backup now and then.
