@@ -22,7 +22,7 @@ export function Machine({ colors, out, pair, prizes }: { colors: string[]; out: 
       <path d="M101 202l4 8.2 9 1.3-6.5 6.3 1.5 9-8-4.2-8 4.2 1.5-9-6.5-6.3 9-1.300z" fill="#f4c767" /><path d="M219 226q-13-8-12-16 2-7 8-5 3 1 4 4 1-3 4-4 6-2 8 5 1 8-12 16z" fill="#f0a3b5" />
       <circle cx="160" cy="216" r="27" fill={dark} /><g className="knob"><circle cx="160" cy="216" r="22" fill="#fff8ec" /><rect x="142" y="209" width="36" height="14" rx="7" fill="#e79a4f" /><circle cx="148" cy="216" r="2.5" fill="#fff8ec" /></g>
       <rect x="126" y="252" width="68" height="46" rx="12" fill="#26415f" /><g className="drop">{out && <Capsule x={160} y={279} r={17} c={out} turn={-18} />}</g><path d="M122 298h76" stroke={deep} strokeWidth="6" strokeLinecap="round" />
-      <g transform="translate(4 246)"><BuddyG kind={pair.a} mood={pair.ma} scarf={SCARF.a} wear={pair.wa} /></g><g transform="translate(256 246)"><BuddyG kind={pair.b} mood={pair.mb} scarf={SCARF.b} wear={pair.wb} /></g>
+      {pair.only !== 'b' && <g transform="translate(4 246)"><BuddyG kind={pair.a} mood={pair.ma} scarf={SCARF.a} wear={pair.wa} /></g>}{pair.only !== 'a' && <g transform="translate(256 246)"><BuddyG kind={pair.b} mood={pair.mb} scarf={SCARF.b} wear={pair.wb} /></g>}
     </svg>
   )
 }

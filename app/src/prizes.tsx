@@ -1,6 +1,6 @@
 import type { Purse } from './store'
 
-/* Points: 10 for a day the two of you, together, keep within your day budgets, and 1 more for every 10% you're under, up to 10.
+/* Points: 10 for a day someone keeps within their day budget, and 1 more for every 10% they're under, up to 10. Each person has their own.
    A spin of the prize machine costs 10 and always gives an outfit you don't have. */
 export const SPIN = 10
 export const dayPoints = (spent: number, budget: number) => spent > budget + .005 ? 0 : 10 + Math.min(10, Math.max(0, Math.floor((1 - spent / budget) * 10 + 1e-6)))
@@ -112,9 +112,9 @@ export const Coin = ({ size = 22 }: { size?: number }) => <svg className="coin" 
 
 /* Points and outfits read back from storage or a backup. */
 export function cleanPurse(o: any, today: string, ok: (v: unknown) => boolean): Purse {
-  const day = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), p: Purse = { since: day(o?.since) ? o.since : today, got: {}, prizes: [], wear: { a: [], b: [] } }
+  const day = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), p: Purse = { since: day(o?.since) ? o.since : today, got: {}, prizes: [], wear: [] }
   for (const [k, v] of Object.entries(o?.got || {})) if (day(k) && Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 20) p.got[k] = v as number
   for (const x of Array.isArray(o?.prizes) ? o.prizes : []) if (x && ok(x.id) && typeof x.what === 'string' && wearOf(x.what) && day(x.date) && !p.prizes.some(y => y.what === x.what)) p.prizes.push({ id: x.id, what: x.what, date: x.date, cost: Number.isInteger(x.cost) && x.cost >= 0 && x.cost <= 1000 ? x.cost : SPIN })
-  for (const z of ['a', 'b'] as const) for (const k of Array.isArray(o?.wear?.[z]) ? o.wear[z] : []) if (p.prizes.some(x => x.what === k) && !p.wear[z].some(y => wearOf(y)!.slot === wearOf(k)!.slot)) p.wear[z].push(k)
+  for (const k of Array.isArray(o?.wear) ? o.wear : []) if (p.prizes.some(x => x.what === k) && !p.wear.some(y => wearOf(y)!.slot === wearOf(k)!.slot)) p.wear.push(k)
   return p
 }

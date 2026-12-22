@@ -13,9 +13,9 @@ export type Step = { id: string; text: string }
 /* Ring `days` before the plan's day, at a time like "09:00". */
 export type Alert = { days: number; at: string }
 export type Repeat = { every: number; unit: 'day' | 'week' | 'month'; days?: number[]; from: 'date' | 'done'; until?: string; skip?: string[]; at?: Record<string, string> }  // days: 0 is Sunday; at: another part of the day on one date
-/* Points earned by keeping to the day budgets, and the outfits they were spent on. `since`: days before this don't count. */
+/* One person's points, earned by keeping to their day budget, and the outfits they spent them on. `since`: days before this don't count. */
 export type Prize = { id: string; what: string; date: string; cost: number }
-export type Purse = { since: string; got: Record<string, number>; prizes: Prize[]; wear: { a: string[]; b: string[] } }
+export type Purse = { since: string; got: Record<string, number>; prizes: Prize[]; wear: string[] }
 export type Label = { id: string; name: string; color: string; tag: string }
 /* A category's colour is one of 8 chart colours (slot 0-7, see --s0..--s7 in index.css), checked for colour-blind readers. */
 export type Cat = { id: string; name: string; slot: number }
@@ -30,7 +30,7 @@ export type Exp = { id: string; date: string; title: string; cat: string | null;
   oneOff?: true }
 export type Entry = { id: string; date: string; who: 'a' | 'b'; text: string; photos: string[] }
 export type Booking = { id: string; date: string; kind: string; title: string; time: string; code: string; photos: string[] }
-export type Trip = { id: string; name: string; start: string; end: string }
+export type Trip = { id: string; name: string; start: string; end: string; solo?: true }  // solo: only one of you is going
 export type Period = 'day' | 'week' | 'month' | 'trip' | 'all'
 export type Data = {
   v: 2; items: Item[]; labels: Label[]; dayLabels: Record<string, string>; done: Record<string, boolean>
@@ -38,7 +38,8 @@ export type Data = {
   rate: number; rateStr: string; hkd: number; hkdStr: string; mop: number; mopStr: string; period: Period
   budgets: Record<string, Budget>  // 'day', 'week' and 'month' for every one of those, 'trip:<id>' for a trip
   journal: Entry[]; trips: Trip[]
-  purse: Purse
+  purse: { a: Purse; b: Purse }
+  apart?: true     // the other person has their own copy of the app, which looks after their points and outfits
   gone: string[]   // ids of deleted expenses and entries, so adding someone's file can't bring them back
   locks: true      // settled expenses have their rates locked (older data gets this once, in clean())
 }
@@ -66,12 +67,13 @@ export const tagOf = (n: string) => n.length <= 7 ? n : n.split(/\s+/).map(w => 
 
 export const rateOf = (d: Data, c: Cur) => (c === 'CNY' ? d.rate : c === 'HKD' ? d.hkd : c === 'MOP' ? d.mop : 1) || 1
 
+const newPurse = (): Purse => ({ since: iso(new Date()), got: {}, prizes: [], wear: [] })
 export function blank(): Data {
   return {
     v: 2, items: [], labels: DEFAULT_LABELS.map(l => ({ ...l })), dayLabels: {}, done: {}, bookings: [],
     cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' }, buds: { a: 'cat', b: 'bunny' },
     rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', mop: 8.03, mopStr: '8.03', period: 'trip', journal: [], trips: [], budgets: {}, gone: [], locks: true,
-    purse: { since: iso(new Date()), got: {}, prizes: [], wear: { a: [], b: [] } }
+    purse: { a: newPurse(), b: newPurse() }
   }
 }
 
@@ -143,9 +145,10 @@ export function clean(o: any): Data | null {
     const inUsd = (v as any)?.cur === 'USD', conv = (x: number | null) => x === null ? null : inUsd ? x : Math.round(x / d.rate * 100) / 100
     const b: Budget = { a: conv(n((v as any)?.a)), b: conv(n((v as any)?.b)), cur: 'USD' }; if (b.a || b.b) d.budgets[k] = b
   }
-  d.purse = cleanPurse(o.purse, iso(new Date()), okId)
+  d.purse = { a: cleanPurse(o.purse?.a, iso(new Date()), okId), b: cleanPurse(o.purse?.b, iso(new Date()), okId) }
+  if (o.apart === true) d.apart = true
   d.gone = [...new Set(arr(o.gone).filter(okId))].slice(-3000)
-  d.trips = arr(o.trips).filter(t => t && isDate(t.start) && isDate(t.end)).map(t => ({ id: id(t.id), name: str(t.name, 60) || 'Trip', start: t.start, end: t.end >= t.start ? t.end : t.start }))
+  d.trips = arr(o.trips).filter(t => t && isDate(t.start) && isDate(t.end)).map(t => ({ id: id(t.id), name: str(t.name, 60) || 'Trip', start: t.start, end: t.end >= t.start ? t.end : t.start, ...(t.solo === true ? { solo: true as const } : {}) }))
   return d
 }
 
@@ -209,13 +212,13 @@ export function phoneId(): string {
   try { let p = localStorage.getItem('planner-phone'); if (!okId(p)) { p = uid(); localStorage.setItem('planner-phone', p) } return p } catch { return '' }
 }
 
-export async function makeBackup(d: Data): Promise<string> {
+export async function makeBackup(d: Data, gift = false): Promise<string> {
   const photos: Record<string, string> = {}
   for (const p of new Set([...d.journal, ...d.bookings].flatMap(x => x.photos))) { try { const b = await getPhoto(p); if (b) photos[p] = await toDataURL(b) } catch { /* skip a photo that can't be read */ } }
-  return JSON.stringify({ app: 'planner', v: 2, from: phoneId(), saved: new Date().toISOString(), data: d, photos })
+  return JSON.stringify({ app: 'planner', v: 2, from: phoneId(), saved: new Date().toISOString(), ...(gift ? { gift: true } : {}), data: d, photos })
 }
 
-export type Backup = { data: Data; photos: Record<string, string>; from: string; saved: string }
+export type Backup = { data: Data; photos: Record<string, string>; from: string; saved: string; gift?: boolean }  // gift: made for the other person's phone, by partnerCopy()
 /* Read a backup from this version, or from the first version of the app (its plan is moved over). Photos aren't stored until storePhotos(). */
 export function parseBackup(text: string): Backup | null {
   let o: any; try { o = JSON.parse(text) } catch { return null }
@@ -224,7 +227,7 @@ export function parseBackup(text: string): Backup | null {
     const data = clean(o.data); if (!data) return null
     const photos: Record<string, string> = {}
     for (const [id, url] of Object.entries(o.photos || {})) if (okId(id) && typeof url === 'string' && url.startsWith('data:image/')) photos[id] = url
-    return { data, photos, from: okId(o.from) ? o.from : '', saved: str(o.saved, 40) }
+    return { data, photos, from: okId(o.from) ? o.from : '', saved: str(o.saved, 40), gift: o.gift === true }
   }
   const data = fromOld(o.plan && typeof o.plan === 'object' ? o.plan : o)
   return data && { data, photos: {}, from: '', saved: '' }
@@ -257,6 +260,40 @@ export function sameSide(mine: Data, theirs: Data): boolean | null {
   return same === other ? null : same > other
 }
 
+export const joinPurse = (x: Purse, y: Purse): Purse => {
+  const got = { ...x.got }; for (const k in y.got) got[k] = Math.max(got[k] || 0, y.got[k])
+  const prizes = [...x.prizes]; for (const p of y.prizes) if (!prizes.some(z => z.id === p.id || z.what === p.what)) prizes.push(p)
+  return { since: x.since < y.since ? x.since : y.since, got, prizes, wear: x.wear }
+}
+
+/* ---------- what the two of you share ---------- */
+/* The other person is around on the days of a trip you're both on. Every other day is yours alone. */
+export const bothOn = (d: Data, x: string) => d.trips.some(t => !t.solo && x >= t.start && x <= t.end)
+/* The part of my data that is about both of us: those trips, and any spending that was shared. My own days stay out of it. */
+export function sharedPart(d: Data, me: 'a' | 'b'): Data {
+  const on = (x: string) => bothOn(d, x), trips = d.trips.filter(t => !t.solo), dayLabels = Object.fromEntries(Object.entries(d.dayLabels).filter(([x]) => on(x))), used = new Set(Object.values(dayLabels))
+  const items = d.items.filter(i => i.date ? on(i.date) : !!i.label && used.has(i.label)).map(i => { if (!i.rep) return i; const end = trips.filter(t => i.date! >= t.start && i.date! <= t.end)[0].end; return { ...i, rep: { ...i.rep, until: i.rep.until && i.rep.until < end ? i.rep.until : end } } })
+  const ids = new Set(items.map(i => i.id)), expenses = d.expenses.filter(e => e.settle || on(e.date) || e.split !== 'payer' || e.paid !== me)
+  return { ...d, items, dayLabels, trips, expenses, labels: d.labels.filter(l => used.has(l.id) || items.some(i => i.label === l.id)), done: Object.fromEntries(Object.entries(d.done).filter(([k]) => ids.has(k.split(/[@#]/)[0]))),
+    bookings: d.bookings.filter(b => on(b.date)), journal: d.journal.filter(j => on(j.date)), budgets: Object.fromEntries(Object.entries(d.budgets).filter(([k]) => k === 'day' || trips.some(t => k === 'trip:' + t.id))) }
+}
+/* A start for the other person's own copy of the app: the shared part, written from their side, so on their phone they are "You". */
+export function partnerCopy(d: Data, me: 'a' | 'b', myName: string): Data {
+  const p = sharedPart(d, me), them = me === 'a' ? 'b' : 'a', side = (w: 'a' | 'b'): 'a' | 'b' => w === them ? 'a' : 'b', budgets: Record<string, Budget> = {}
+  for (const k of ['day', 'week', 'month', ...Object.keys(p.budgets)]) { const b = d.budgets[k]; if (b) { const x: Budget = { a: b[them], b: k === 'week' || k === 'month' ? null : b[me], cur: 'USD' }; if (x.a || x.b) budgets[k] = x } }
+  return { ...p, budgets, names: { a: 'You', b: myName.trim().slice(0, 30) || 'Partner' }, buds: { a: d.buds[them], b: d.buds[me] }, purse: { a: d.purse[them], b: d.purse[me] }, apart: true, period: 'trip',
+    expenses: p.expenses.map(e => ({ ...e, paid: side(e.paid) })), journal: p.journal.map(j => ({ ...j, who: side(j.who) })) }
+}
+/* Open such a copy. A phone that already has its own things keeps them, and gets the trip, points and outfits added. */
+export function takeIn(mine: Data, theirs: Data) {
+  const own = mine.items.length + mine.expenses.length + mine.journal.length + mine.trips.length > 0; if (!own) return { data: { ...theirs }, own }
+  const add = <T extends { id: string }>(x: T[], y: T[]) => { const n = new Map(y.map(z => [z.id, z])); return [...x.map(z => n.get(z.id) || z), ...y.filter(z => !x.some(q => q.id === z.id))] }
+  const m = merge(mine, theirs, false).data, untouched = !mine.purse.a.prizes.length
+  return { own, data: { ...m, items: add(mine.items, theirs.items), trips: add(mine.trips, theirs.trips), labels: add(mine.labels, theirs.labels), bookings: add(mine.bookings, theirs.bookings), dayLabels: { ...mine.dayLabels, ...theirs.dayLabels }, done: { ...theirs.done, ...mine.done },
+    budgets: { ...theirs.budgets, ...mine.budgets }, names: { a: mine.names.a, b: theirs.names.b }, buds: { a: untouched ? theirs.buds.a : mine.buds.a, b: theirs.buds.b }, apart: true as const,
+    purse: { a: { ...m.purse.a, wear: untouched ? theirs.purse.a.wear : mine.purse.a.wear }, b: { ...m.purse.b, wear: theirs.purse.b.wear } } } as Data }
+}
+
 /* Add the expenses and journal entries in someone's file to mine, matching by id so nothing is added twice.
    What either of us deleted stays deleted. Plans, bookings, budgets, names and rates stay as they are here. */
 export function merge(mine: Data, theirs: Data, flip: boolean) {
@@ -283,6 +320,11 @@ export function merge(mine: Data, theirs: Data, flip: boolean) {
   all = all.map(e => e.lockedBy && !settles.has(e.lockedBy) ? unlock(e) : e)
 
   const data: Data = { ...mine, cats, expenses: all, journal: [...mine.journal.filter(j => !theirGone.has(j.id)), ...journal], gone: [...new Set([...mine.gone, ...theirs.gone])].slice(-3000) }
+  // Points and outfits: keep everything either phone knows about. What someone wears, and which animal they are, comes from their own phone.
+  const ps = { a: theirs.purse[side('a')], b: theirs.purse[side('b')] }, was = JSON.stringify([mine.purse, mine.buds])
+  data.purse = { a: joinPurse(mine.purse.a, ps.a), b: joinPurse(mine.purse.b, ps.b) }
+  if (flip) { data.purse.b = { ...data.purse.b, wear: ps.b.wear }; data.buds = { ...mine.buds, b: theirs.buds.a }; data.apart = true }
+  const points = JSON.stringify([data.purse, data.buds]) !== was
   const bothSettled = expenses.some(e => e.settle) && mine.expenses.some(e => e.settle && !other.has(e.id) && !theirGone.has(e.id))
-  return { data, expenses, journal, removed, removedEntries, bothSettled, count: expenses.length + journal.length + removed.length + removedEntries.length }
+  return { data, expenses, journal, removed, removedEntries, bothSettled, points, count: expenses.length + journal.length + removed.length + removedEntries.length + (points ? 1 : 0) }
 }

@@ -7,7 +7,7 @@ import { SPIN, dayPoints, pointsIn, drawPrize, WEARS, SLOTS_W, wearOf, WearArt, 
 import { runs, nextRun, copyOn, itemsOn, afterDone, rekey, ruleText, alertText, clock, reminders, calendarFile, tidyTag, extras } from './tasks'
 import { Keep, keepFor, keepName, tintOf } from './souvenirs'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
-import { type Data, type Item, type Exp, type Entry, type Repeat, type Step, type Alert, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
+import { bothOn, sharedPart, partnerCopy, takeIn, type Data, type Item, type Exp, type Entry, type Repeat, type Purse, type Step, type Alert, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
 
 /* ---------- words and numbers ---------- */
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -25,12 +25,12 @@ const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
 type View = 'day' | 'cal' | 'ideas' | 'money' | 'play' | 'journal'
-type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string; cap?: boolean } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'cap'; id: string } | { t: 'prize'; id: string } | { t: 'wins' }
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string; cap?: boolean } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'cap'; id: string } | { t: 'prize'; id: string; w: 'a' | 'b' } | { t: 'wins' } | { t: 'gift' } | { t: 'take' }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* Panels opened from another panel go back to it; the rest close. */
 const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'place' && s.cap ? { t: 'cap', id: s.id } : s?.t === 'edit' || s?.t === 'place' ? { t: 'detail', id: s.id }
-  : s?.t === 'photo' ? { t: 'ticket', id: s.of } : s?.t === 'merge' ? { t: 'more' } : null
+  : s?.t === 'photo' ? { t: 'ticket', id: s.of } : s?.t === 'merge' || s?.t === 'gift' || s?.t === 'take' ? { t: 'more' } : null
 const depthOf = (s: Sheet) => !s ? 0 : parentOf(s) ? 2 : 1
 
 /* ---------- small pieces ---------- */
@@ -177,7 +177,7 @@ export default function App() {
   const [compact, setCompact] = useState(false), [headH, setHeadH] = useState(0), head = useRef<HTMLElement>(null)
   const [canInstall, setCanInstall] = useState(!!window.__bip)
   const tt = useRef<any>(0), strip = useRef<HTMLDivElement>(null), touch = useRef({ x: 0, y: 0 }), fileIn = useRef<HTMLInputElement>(null)
-  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as Cur, newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', bKind: 'Train', bTitle: '', bTime: '', bCode: '', eDate: '', oneOff: false })
+  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as Cur, newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', bKind: 'Train', bTitle: '', bTime: '', bCode: '', eDate: '', oneOff: false, shared: false })
   const dd = (p: Partial<typeof d>) => setD(o => ({ ...o, ...p }))
   const [ed, setEd] = useState<Item | null>(null)
   const [mg, setMg] = useState<(Backup & { flip: boolean; sure: boolean }) | null>(null), mergeIn = useRef<HTMLInputElement>(null)
@@ -192,7 +192,7 @@ export default function App() {
   }, [])
   const [cheer, setCheer] = useState(false), ct = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), [allKeeps, setAllKeeps] = useState(false)
   const hop = () => { clearTimeout(ct.current); setCheer(true); ct.current = setTimeout(() => setCheer(false), 2400) }
-  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), [won, setWon] = useState<string | null>(null), [pmode, setPmode] = useState<'ideas' | 'prizes' | null>(null), [dressing, setDressing] = useState<'a' | 'b' | null>(null), [rack, setRack] = useState<Slot>('top'), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), [won, setWon] = useState<string | null>(null), [pmode, setPmode] = useState<'ideas' | 'prizes' | null>(null), [dressing, setDressing] = useState<'a' | 'b' | null>(null), [rack, setRack] = useState<Slot>('top'), [turner, setTurner] = useState<'a' | 'b' | null>(null), [callMe, setCallMe] = useState<string | null>(null), [gift, setGift] = useState<Backup | null>(null), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => { clearTimeout(ft.current); setFalling(null); setWon(null) }, [ui.view])
   const [seen, setSeen] = useState(readSeen), [stepText, setStepText] = useState(''), [tagText, setTagText] = useState(''), [al, setAl] = useState<Alert>({ days: 0, at: '09:00' }), [tf, setTf] = useState('')
   const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
@@ -335,14 +335,17 @@ export default function App() {
   const sA = personSlices('a'), sB = personSlices('b')
   const legend = [...sA.map((x, i) => ({ ...x, value: x.value + sB[i].value })).filter(x => x.value > 0),
     ...((bud?.a && bud.a > sA.reduce((n, x) => n + x.value, 0)) || (bud?.b && bud.b > sB.reduce((n, x) => n + x.value, 0)) ? [{ key: 'left', name: 'Left to spend', color: 'var(--sunk)', value: 0 }] : [])]
+  const folk = () => (period === 'trip' ? !curTrip?.solo : period !== 'all' && s.trips.some(t => !t.solo && t.start <= to && t.end >= from)) || spend.some(e => share(e)[them] > .004) ? AB : [me] as const // who this period is about
   const pickText = (() => {
     if (!pick) return ''
     const sl = pick.w === 'a' ? sA : sB, x = sl.find(y => y.key === pick.k), all = sl.reduce((n, y) => n + y.value, 0)
     if (!x) return ''
-    return `${poss(who(pick.w))} ${x.name.toLowerCase()}: ${fd(x.value)}, ${all ? Math.round(x.value / all * 100) : 0}% of ${isYou(who(pick.w)) ? 'your' : 'her'} spending`
+    return `${poss(who(pick.w))} ${x.name.toLowerCase()}: ${fd(x.value)}, ${all ? Math.round(x.value / all * 100) : 0}% of ${isYou(who(pick.w)) ? 'your' : 'their'} spending`
   })()
   // How someone stands against each of their budgets on a date: this is what every over-budget warning reads.
-  const me: 'a' | 'b' = isYou(nB) && !isYou(nA) ? 'b' : 'a'
+  const me: 'a' | 'b' = isYou(nB) && !isYou(nA) ? 'b' : 'a', them: 'a' | 'b' = me === 'a' ? 'b' : 'a'
+  // The other person is only around on the days of a trip you're both on. Every other day is just yours.
+  const AB = ['a', 'b'] as const, both = (x: string) => bothOn(s, x), hereOn = (x: string): readonly ('a' | 'b')[] => both(x) ? AB : [me], duo = s.trips.some(t => !t.solo)
   type Stand = { key: string; name: string; budget: number; spent: number; left: number; over: boolean; close: boolean }
   const spentIn = (list: Exp[], w: 'a' | 'b', a: string, b: string, short: boolean) => list.reduce((n, e) => e.settle || (short && e.oneOff) || e.date < a || e.date > b ? n : n + share(e)[w], 0)
   const standing = (list: Exp[], w: 'a' | 'b', date: string): Stand[] => ([['day', date === today ? 'today' : 'that day'], ['week', weekOf(date) === weekOf(today) ? 'this week' : 'that week'], ['month', date.slice(0, 7) === today.slice(0, 7) ? 'this month' : 'that month'], ...(curTrip && date >= curTrip.start && date <= curTrip.end ? [[tripKey, curTrip.name]] : [])] as [string, string][]).map(([key, name]) => {
@@ -357,6 +360,7 @@ export default function App() {
   const lastMonth = addD(today.slice(0, 7) + '-01', -1).slice(0, 7)
   const monthHas = (m: string) => s.expenses.some(e => !e.settle && e.date.slice(0, 7) === m)
   const expDates = [...new Set(s.expenses.filter(inPer).map(e => e.date))].sort().reverse()
+  const own = (e: Exp) => !e.settle && e.paid === me && e.split === 'payer' && !both(e.date) // nothing to say about sharing
   const splitText = (e: Exp) => e.settle ? `${who(e.paid)} paid ${obj(who(e.paid === 'a' ? 'b' : 'a'))} back` : `${who(e.paid)} paid, ` + (e.split === 'equal' ? 'split 50/50' : e.split === 'payer' ? `just for ${obj(who(e.paid))}` : `for ${obj(who(e.paid === 'a' ? 'b' : 'a'))}`)
   const daySpent = s.expenses.filter(e => !e.settle && e.date === sel).reduce((n, e) => n + toU(e), 0)
   const amt = parseFloat(d.amount.replace(/,/g, '')) || 0, amtU = amt / per(d.cur)
@@ -372,9 +376,9 @@ export default function App() {
 
   /* ---------- actions ---------- */
   const openRef = useRef((_x: string) => {}); openRef.current = x => { openExpense(); dd({ eDate: x }) }
-  const openExpense = () => { dd({ amount: '', title: '', cat: d.cat && s.cats.some(c => c.id === d.cat) ? d.cat : (s.cats[0]?.id || ''), cur: dayCur(), eDate: sel, oneOff: false }); setSheet({ t: 'expense' }) }
-  // The day's label picks the likely currency: HK dollars in Hong Kong, patacas in Macau, RMB on the mainland; otherwise the last one used.
-  function dayCur(): Cur { const n = (lab?.name || '').toLowerCase(); return lid === 'hk' || /hong ?kong/.test(n) ? 'HKD' : /maca[uo]/.test(n) ? 'MOP' : lid === 'sz' || lid === 'gz' || /shenzhen|guangzhou|china|beijing|shanghai/.test(n) ? 'CNY' : d.cur }
+  const openExpense = () => { dd({ amount: '', title: '', cat: d.cat && s.cats.some(c => c.id === d.cat) ? d.cat : (s.cats[0]?.id || ''), cur: dayCur(), eDate: sel, oneOff: false, shared: false, paid: me, split: 'equal' }); setSheet({ t: 'expense' }) }
+  // The day's label picks the likely currency: HK dollars in Hong Kong, patacas in Macau, RMB on the mainland; otherwise the last one used, or US dollars away from a trip.
+  function dayCur(): Cur { const n = (lab?.name || '').toLowerCase(); return lid === 'hk' || /hong ?kong/.test(n) ? 'HKD' : /maca[uo]/.test(n) ? 'MOP' : lid === 'sz' || lid === 'gz' || /shenzhen|guangzhou|china|beijing|shanghai/.test(n) ? 'CNY' : tripOf(sel) ? d.cur : 'USD' }
   const saveExpense = () => {
     if (!amt || amt < 0) { say('Put in an amount first'); return }
     const e = draftExp(), was = standing(s.expenses, me, e.date), o = standing([...s.expenses, e], me, e.date).filter((x, i) => x.over && x.spent > was[i].spent)
@@ -382,7 +386,8 @@ export default function App() {
     const logged = `Logged ${inCur(d.cur, amt)}${d.cur === 'USD' ? '' : `, about ${fd(amtU)}`}`
     if (o.length) say(`${logged}. ${overText(me, o)}.`, { bad: true }); else say(logged)
   }
-  const draftExp = (): Exp => ({ id: uid(), date: isDate(d.eDate) ? d.eDate : sel, title: d.title.trim() || C(d.cat).name, cat: d.cat || null, amount: Math.round(amt * 100) / 100, cur: d.cur, paid: d.paid, split: d.split, ...(d.oneOff ? { oneOff: true as const } : {}) })
+  const mineOnly = !d.shared && !both(isDate(d.eDate) ? d.eDate : sel) // a day of your own: no questions about who paid
+  const draftExp = (): Exp => ({ id: uid(), date: isDate(d.eDate) ? d.eDate : sel, title: d.title.trim() || C(d.cat).name, cat: d.cat || null, amount: Math.round(amt * 100) / 100, cur: d.cur, ...(mineOnly ? { paid: me, split: 'payer' as const } : { paid: d.paid, split: d.split }), ...(d.oneOff ? { oneOff: true as const } : {}) })
   const settle = () => { const id = uid(), lock = (e: Exp): Exp => e.fx ? e : { ...e, fx: per(e.cur), lockedBy: id }; act({ expenses: [...s.expenses.map(lock), lock({ id, date: today, title: 'Settled up', cat: null, amount: Math.round(Math.abs(owe) * 100) / 100, cur: 'USD', paid: owe > 0 ? 'b' : 'a', split: 'other', settle: true })] }, 'Settled up. You’re all square.') }
   const removeExpense = (e: Exp) => act({ expenses: dropExpense(s.expenses, e.id), gone: [...s.gone, e.id] }, 'Expense deleted')
   const putOn = (b: Item, date: string, slot: string) => { setSheet(null); act({ items: [...s.items.filter(x => x.id !== b.id), { ...b, date, slot }] }, `Put on ${short(date)}, ${slotName(slot).toLowerCase()}`) }
@@ -415,7 +420,7 @@ export default function App() {
   const isOver = (w: 'a' | 'b') => standing(s.expenses, w, today).some(x => x.over)
   const hr = new Date().getHours(), asleep = hr >= 23 || hr < 6
   const moodOn = (w: 'a' | 'b', x: string): Mood => cheer || dayDone(x) ? 'dance' : x !== today ? 'idle' : isOver(w) ? 'worried' : asleep ? 'sleep' : 'idle'
-  const face = (w: 'a' | 'b', size = 28) => <Buddy kind={kindOf(w)} who={w} size={size} head wear={s.purse.wear[w]} />
+  const face = (w: 'a' | 'b', size = 28) => <Buddy kind={kindOf(w)} who={w} size={size} head wear={s.purse[w].wear} />
   const fresh_ = () => { setStepText(''); setTagText('') }
   const openEdit = (it: Item) => { setEd({ ...(it.of ? s.items.find(z => z.id === it.of)! : it) }); fresh_(); setSheet({ t: 'edit', id: it.id }) }
   // Changing one day of a repeating plan: it becomes a plan of its own (`of` says which copy it replaces) once it's saved.
@@ -498,11 +503,21 @@ export default function App() {
   // Android only lets apps share certain kinds of file, and plain text is one of them.
   const sendMine = async () => {
     say('Getting your entries ready…')
-    await deliver(new File([await makeBackup(s)], `planner-entries-${today}.txt`, { type: 'text/plain' }), 'Planner entries', 'Sent. They add it from More in their app.', 'File saved to your downloads. Send it in any chat.')
+    await deliver(new File([await makeBackup(sharedPart(s, me))], `planner-entries-${today}.txt`, { type: 'text/plain' }), 'Planner entries', 'Sent. They add it from More in their app.', 'File saved to your downloads. Send it in any chat.')
+  }
+  // Their own copy of the app: a file with the trips you share, their buddy, points and outfits. Nothing about your own days.
+  const saveGift = async () => {
+    say('Getting it ready…'); const name = who(them).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'them'
+    await deliver(new File([await makeBackup(partnerCopy(s, me, callMe ?? (isYou(who(me)) ? '' : who(me))), true)], `planner-for-${name}-${today}.json`, { type: 'application/json' }), 'Planner copy', 'Sent. They open it with Restore backup.', 'Saved to your downloads. Send it to them in any chat.')
+  }
+  const applyGift = async () => {
+    if (!gift) return; const { data } = takeIn(s, gift.data), failed = await storePhotos(gift.photos, Object.keys(gift.photos))
+    setSheet(null); act(data, failed ? `Added, but ${failed} photo${failed > 1 ? 's' : ''} didn’t fit` : 'All set. This app is yours now.'); setGift(null)
   }
   const restore = async (f: File) => {
     const b = parseBackup(await f.text())
     if (!b) { say('That file isn’t a planner backup'); return }
+    if (b.gift) { if (b.from === phoneId()) say(`That one is for ${poss(nB)} phone, not this one`); else { setGift(b); setSheet({ t: 'take' }) } return }
     const { data } = b, other = b.from && b.from !== phoneId() ? ' This file came from another phone: to add its entries to yours instead, press Cancel and use “Add a file from another phone”.' : ''
     if (!confirm(`Replace everything in the app with this backup (${data.items.length} ideas, ${data.expenses.length} expenses, ${data.journal.length} journal entries)? You can undo this.${other}`)) return
     const failed = await storePhotos(b.photos, Object.keys(b.photos))
@@ -511,6 +526,7 @@ export default function App() {
   const openMerge = async (f: File) => {
     const b = parseBackup(await f.text())
     if (!b) { say('That file isn’t from this app'); return }
+    if (b.gift) { if (b.from === phoneId()) say(`That one is for ${poss(nB)} phone, not this one`); else { setGift(b); setSheet({ t: 'take' }) } return }
     const same = sameSide(s, b.data), a = b.data.names.a.trim().toLowerCase()
     const flip = same !== null ? !same : b.from === phoneId() ? false : readSides()[b.from] ?? !(a !== 'you' && a === nA.toLowerCase())
     setMg({ ...b, flip, sure: same !== null }); setSheet({ t: 'merge' })
@@ -538,9 +554,9 @@ export default function App() {
   /* ---------- the header ---------- */
   const titleFor = () => {
     if (!wide && ui.view === 'cal') return [String(cy), MONL[cm - 1]]
-    if (!wide && ui.view === 'money') return [`${nA} and ${nB}`, 'Money']
+    if (!wide && ui.view === 'money') return [both(today) ? `${nA} and ${nB}` : isYou(who(me)) ? 'Just you today' : who(me), 'Money']
     if (!wide && ui.view === 'ideas') return [`${bank.length} not on a day yet`, 'Ideas']
-    if (!wide && ui.view === 'play') { const n = pointsIn(s.purse); return [`${n} point${n === 1 ? '' : 's'}, ${bank.length} idea${bank.length === 1 ? '' : 's'}`, 'Play'] }
+    if (!wide && ui.view === 'play') { const n = pointsIn(s.purse[me]); return [`${n} point${n === 1 ? '' : 's'}, ${bank.length} idea${bank.length === 1 ? '' : 's'}`, 'Play'] }
     if (!wide && ui.view === 'journal') return [`${s.journal.length} entr${s.journal.length === 1 ? 'y' : 'ies'}`, 'Journal']
     return [`${(selTrip && !wide ? MON : MONL)[selD.getMonth()]} ${selD.getFullYear()}${selTrip ? `, ${selTrip.name} day ${Math.round((+selD - +pd(selTrip.start)) / 864e5) + 1}` : ''}`, `${WD[selD.getDay()]} ${selD.getDate()}${compact ? ' ' + MON[selD.getMonth()] : ''}`]
   }
@@ -574,25 +590,30 @@ export default function App() {
   const choose = <T extends string>(cur: T, opts: [T, string][], set: (v: T) => void, label: string) => (
     <div className="seg" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} aria-pressed={cur === v} onClick={() => set(v)}>{l}</button>)}</div>)
 
-  /* ---------- points: each finished day the two of you, together, kept within your day budgets ---------- */
-  const points = pointsIn(s.purse), dayBudget = !!(s.budgets.day?.a || s.budgets.day?.b), owned = new Set(s.purse.prizes.map(x => x.what)), designs = new Set([...owned].map(k => k.split('-')[0]))
-  // Both of you as one: what was spent and what was allowed, counting whoever has a day budget. One-offs are left out, as in the budgets.
-  const teamDay = (x: string) => (['a', 'b'] as const).map(w => standing(s.expenses, w, x)[0]).filter(z => z.budget > 0).reduce((o, z) => ({ spent: o.spent + z.spent, budget: o.budget + z.budget }), { spent: 0, budget: 0 })
-  type Earned = { x: string; n: number; spent: number; budget: number; logged: boolean }
+  /* ---------- points: each of you, for each finished day within your own day budget ---------- */
+  // Someone who isn't here today, or who has their own copy of the app, collects and spins there.
+  const players: readonly ('a' | 'b')[] = s.apart ? [me] : hereOn(today), pot = (w: 'a' | 'b') => pointsIn(s.purse[w]), dayBudget = !!s.budgets.day?.[me]
+  const up1 = (w: 'a' | 'b', f: (p: Purse) => Purse) => setS(o => ({ ...o, purse: { ...o.purse, [w]: f(o.purse[w]) } }))
+  type Earned = { x: string; w: 'a' | 'b'; n: number; spent: number; budget: number; logged: boolean }
   const toCollect: Earned[] = []
-  if (dayBudget) for (let x = [s.purse.since, addD(today, -14)].sort()[1]; x < today; x = addD(x, 1)) { if (x in s.purse.got) continue
-    const z = teamDay(x), n = dayPoints(z.spent, z.budget), logged = s.expenses.some(e => !e.settle && e.date === x); if (n && (logged || x >= addD(today, -3))) toCollect.push({ x, n, ...z, logged }) } // a day with nothing logged is only asked about while it's easy to remember
-  const ready = toCollect.filter(c => c.logged), unsure = toCollect.filter(c => !c.logged).slice(-1)
-  const collect = (rows: Earned[]) => { const got = { ...s.purse.got }; let n = 0; for (const c of rows) { got[c.x] = c.n; n += c.n } up({ purse: { ...s.purse, got } }); hop(); say(`${n} points for sticking to your budget`); setPmode('prizes') }
-  const todayPoints = dayBudget ? (z => dayPoints(z.spent, z.budget))(teamDay(today)) : 0
+  for (const w of s.apart ? [me] : AB) if (s.budgets.day?.[w]) for (let x = [s.purse[w].since, addD(today, -14)].sort()[1]; x < today; x = addD(x, 1)) { if (x in s.purse[w].got || (w !== me && !both(x))) continue
+    const z = standing(s.expenses, w, x)[0], n = dayPoints(z.spent, z.budget), logged = s.expenses.some(e => !e.settle && e.date === x); if (n && (logged || x >= addD(today, -3))) toCollect.push({ x, w, n, spent: z.spent, budget: z.budget, logged }) } // a day with nothing logged is only asked about while it's easy to remember
+  toCollect.sort((a, b) => a.x.localeCompare(b.x))
+  const ready = toCollect.filter(c => c.logged), askDay = toCollect.filter(c => !c.logged).map(c => c.x).pop(), unsure = toCollect.filter(c => c.x === askDay && !c.logged), sumN = (r: Earned[]) => r.reduce((n, c) => n + c.n, 0)
+  const collect = (rows: Earned[]) => {
+    const got = (w: 'a' | 'b') => rows.filter(c => c.w === w); for (const w of AB) if (got(w).length) up1(w, p => ({ ...p, got: { ...p.got, ...Object.fromEntries(got(w).map(c => [c.x, c.n])) } }))
+    hop(); say(got('a').length && got('b').length ? `${sumN(got('a'))} points for ${obj(nA)}, ${sumN(got('b'))} for ${obj(nB)}` : `${sumN(rows)} points for sticking to the budget`); setPmode('prizes')
+  }
+  const todayPoints = dayBudget ? (z => dayPoints(z.spent, z.budget))(standing(s.expenses, me, today)[0]) : 0
+  const spinner = turner && players.includes(turner) ? turner : me, points = pot(spinner), owned = new Set(s.purse[spinner].prizes.map(x => x.what)), foundBy = (w: 'a' | 'b') => new Set(s.purse[w].prizes.map(x => x.what.split('-')[0])).size
   const spin = () => {
-    const what = points >= SPIN && !won ? drawPrize(s.purse) : null; if (!what) return
+    const w = spinner, what = points >= SPIN && !won ? drawPrize(s.purse[w]) : null; if (!what) return
     const prize = { id: uid(), what, date: today, cost: SPIN }
     setWon(RARE_COL[wearOf(what)!.rare]); try { navigator.vibrate?.([25, 90, 25, 90, 40]) } catch { /* it's only a buzz */ }
-    ft.current = setTimeout(() => { setWon(null); setS(o => ({ ...o, purse: { ...o.purse, prizes: [...o.purse.prizes, prize] } })); hop(); setSheet({ t: 'prize', id: prize.id }) }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 1800)
+    ft.current = setTimeout(() => { setWon(null); up1(w, p => ({ ...p, prizes: [...p.prizes, prize] })); hop(); setSheet({ t: 'prize', id: prize.id, w }) }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 1800)
   }
   // One thing in each place: a new hat replaces the old one. Null takes that place's off.
-  const putOnBuddy = (w: 'a' | 'b', slot: Slot, k: string | null) => { up({ purse: { ...s.purse, wear: { ...s.purse.wear, [w]: [...s.purse.wear[w].filter(z => wearOf(z)!.slot !== slot), ...(k ? [k] : [])] } } }); if (k) hop() }
+  const putOnBuddy = (w: 'a' | 'b', slot: Slot, k: string | null) => { up1(w, p => ({ ...p, wear: [...p.wear.filter(z => wearOf(z)!.slot !== slot), ...(k ? [k] : [])] })); if (k) hop() }
 
   /* ---------- Day ---------- */
   const sky = sel === today ? skyAt(new Date().getHours()) : dark ? 'night' : 'day'
@@ -601,7 +622,7 @@ export default function App() {
     <section className="sheet" aria-label={`Plan for ${long(sel)}`} onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
       onTouchEnd={e => { const dx = e.changedTouches[0].clientX - touch.current.x, dy = e.changedTouches[0].clientY - touch.current.y; if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) goDay(addD(sel, dx < 0 ? 1 : -1)) }}>
       <div className={'scene-box sky-' + sky}>
-        <Scene kind={sceneFor(lab?.name || '')} sky={sky} pair={{ a: kindOf('a'), b: kindOf('b'), ma: moodOn('a', sel), mb: moodOn('b', sel), wa: s.purse.wear.a, wb: s.purse.wear.b }} />
+        <Scene kind={sceneFor(lab?.name || '')} sky={sky} pair={{ a: kindOf('a'), b: kindOf('b'), ma: moodOn('a', sel), mb: moodOn('b', sel), wa: s.purse.a.wear, wb: s.purse.b.wear, only: both(sel) ? undefined : me }} />
         <button className="crew-btn" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }} />
         {dayDone(sel) ? <span key={sel} className="scene-mark">{postmark(sel, true)}<span className="vh">{short(sel)} is finished</span></span>
           : sel === today && soon && <button className="luggage" onClick={() => goDay(soon.start)}><b>{soonIn}</b><span>{soonIn === 1 ? 'day' : 'days'} to<br />{soon.name}</span></button>}
@@ -706,7 +727,7 @@ export default function App() {
   const moneyView = (
     <section className="bill" aria-label="Money">
       <section className={'stand' + (overs.length ? ' bad' : '')} aria-label="Your budgets now">
-        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{(['a', 'b'] as const).map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? '#454b66' : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} wear={s.purse.wear[w]} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
+        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{hereOn(today).map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? '#454b66' : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} wear={s.purse[w].wear} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
         {overs.length > 0 && <p className="stand-h"><Warn size={20} />{isYou(who(me)) ? 'You’re over budget' : `${who(me)} is over budget`}</p>}
         {anyBudget ? <>
           {now.map(x => { const k = (x.key.startsWith('trip:') ? 'trip' : x.key) as Data['period']; return (
@@ -715,15 +736,15 @@ export default function App() {
               <span className="meter-b" aria-hidden="true"><i style={{ width: `${x.budget ? Math.min(100, x.spent / x.budget * 100) : 0}%` }} /></span>
               <span className="mute small">{fd(x.spent)}{x.budget ? ` of ${fd(x.budget)}` : ' spent'}</span>
             </button>) })}
-          {dayBudget && <button className="earn" onClick={() => { setPmode('prizes'); setUi(u => ({ ...u, view: 'play' })) }}><Coin size={20} /><span>{toCollect.length ? 'You have points to collect' : todayPoints ? `Today is worth ${todayPoints} points so far` : 'Over budget together today, so no points'}</span></button>}
+          {dayBudget && <button className="earn" onClick={() => { setPmode('prizes'); setUi(u => ({ ...u, view: 'play' })) }}><Coin size={20} /><span>{toCollect.length ? 'You have points to collect' : todayPoints ? `Today is worth ${todayPoints} points so far` : 'Over budget today, so no points'}</span></button>}
           <button className="link" onClick={openBudgets}>Edit budgets</button></>
         : <><p className="pen">Set a budget for each day, week and month</p><p className="mute small">The app warns you in red as soon as you go over, and before you save the expense that does it.</p><button className="btn full" onClick={openBudgets}>Set budgets</button></>}
       </section>
       <button className="btn primary full" onClick={openExpense}>Add expense</button>
-      <div className="owe">
+      {(!square || both(today)) && <div className="owe">
         <div className="grow"><p className="owe-t">{balance}</p><p className="mute small">{square ? 'Nobody owes anything.' : 'Counting everything logged, converted at your rates.'}</p></div>
         {!square && <button className="btn primary" onClick={settle}>Settle up</button>}
-      </div>
+      </div>}
       {today.slice(8) <= '07' && monthHas(lastMonth) ? <button className="recap-card" onClick={() => setSheet({ t: 'recap', m: lastMonth, w: me })}><span className="grow"><span className="pen">Your {MONL[+lastMonth.slice(5) - 1]} recap is ready</span><span className="mute small">Where it went, your biggest days, and how it compares</span></span><Chev d="r" /></button>
         : <button className="recap-card" onClick={() => setSheet({ t: 'recap', m: (period === 'month' ? mon : today).slice(0, 7), w: me })}><span className="grow"><span className="pen">{MONL[+(period === 'month' ? mon : today).slice(5, 7) - 1]} recap</span><span className="mute small">Where it went, your biggest days, and how it compares</span></span><Chev d="r" /></button>}
       <div className="seg" role="group" aria-label="Which spending to show">
@@ -732,8 +753,8 @@ export default function App() {
       <section className="budgets" aria-label={`Budgets, ${periodName}`}>
         <div className="h-row"><h2 className="plain">{periodName[0].toUpperCase() + periodName.slice(1)}</h2>
           {['day', 'week', 'month'].includes(period) && <span className="step"><button className="sq" aria-label={`Previous ${period}`} onClick={() => stepBy(-1)}><Chev d="l" /></button><button className="sq" aria-label={`Next ${period}`} onClick={() => stepBy(1)}><Chev d="r" /></button></span>}</div>
-        <div className="pies">
-          {(['a', 'b'] as const).map(w => { const sl = personSlices(w), spent = sl.reduce((n, x) => n + x.value, 0), b = bud?.[w] || null, left = b ? b - spent : null; return (
+        <div className={'pies' + (folk().length < 2 ? ' one' : '')}>
+          {folk().map(w => { const sl = personSlices(w), spent = sl.reduce((n, x) => n + x.value, 0), b = bud?.[w] || null, left = b ? b - spent : null; return (
             <div key={w} className={'pie-cell' + (left !== null && left < -.005 ? ' bad' : '')}>
               <p className="pie-name">{face(w)}{who(w)}</p>
               <Pie slices={sl} budget={b} picked={pick?.w === w ? pick.k : null} onPick={k => setPick(p => p?.w === w && p.k === k ? null : { w, k })}
@@ -746,7 +767,7 @@ export default function App() {
         </div>
         <p className="pie-pick" aria-live="polite">{pickText}</p>
         {!!legend.length && <ul className="legend">{legend.map(x => <li key={x.key}><i style={{ background: x.color }} className={x.key === 'left' ? 'left' : ''} />{x.name}</li>)}</ul>}
-        <p className="mute small">Together {fd(total)}, all in US dollars at your rates. Tap a slice to see it.{aside.length > 0 && ` Not counting ${list(aside.map(e => `${e.title} (${fd(toU(e))})`))}, marked as ${aside.length > 1 ? 'one-offs' : 'a one-off'}.`}</p>
+        <p className="mute small">{folk().length > 1 ? `Together ${fd(total)}, all` : 'All'} in US dollars at your rates. Tap a slice to see it.{aside.length > 0 && ` Not counting ${list(aside.map(e => `${e.title} (${fd(toU(e))})`))}, marked as ${aside.length > 1 ? 'one-offs' : 'a one-off'}.`}</p>
       </section>
 
       <div className="h-row"><h2 className="plain">By category</h2><button className="btn small-b" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats' }) }}>Edit categories</button></div>
@@ -762,7 +783,7 @@ export default function App() {
           <h3 className="date-h">{short(x)}</h3>
           {s.expenses.filter(e => e.date === x && inPer(e)).map(e => (
             <div key={e.id} className="exp">
-              <button className="exp-main" disabled={e.settle} onClick={() => setSheet({ t: 'exp', id: e.id })}><span className="pen">{e.settle ? 'Settled up' : e.title}</span><span className="mute small">{(e.settle ? '' : C(e.cat).name + ', ') + splitText(e)}</span>{e.oneOff && <span className="one-tag">One-off</span>}</button>
+              <button className="exp-main" disabled={e.settle} onClick={() => setSheet({ t: 'exp', id: e.id })}><span className="pen">{e.settle ? 'Settled up' : e.title}</span><span className="mute small">{(e.settle ? '' : C(e.cat).name) + (own(e) ? '' : (e.settle ? '' : ', ') + splitText(e))}</span>{e.oneOff && <span className="one-tag">One-off</span>}</button>
               <span className="num-col"><span className="pen num">{fd(toU(e))}</span>{e.cur !== 'USD' && <span className="mute small num">{inCur(e.cur, e.amount)}</span>}</span>
               <button className="x" aria-label={`Delete ${e.title}`} onClick={() => removeExpense(e)}><X /></button>
             </div>))}
@@ -871,23 +892,25 @@ export default function App() {
   }
   const turnRef = useRef(turn), spinRef = useRef(spin); turnRef.current = turn; spinRef.current = spin
   const oldPages = s.journal.length + Object.values(drafts).filter(x => x.text.trim() || x.photos.length).length
-  const mode = pmode || (toCollect.length || points >= SPIN ? 'prizes' : 'ideas'), pairNow = { a: kindOf('a'), b: kindOf('b'), ma: (cheer ? 'dance' : 'idle') as Mood, mb: (cheer ? 'dance' : 'idle') as Mood, wa: s.purse.wear.a, wb: s.purse.wear.b }
+  const mode = pmode || (toCollect.length || players.some(w => pot(w) >= SPIN) ? 'prizes' : 'ideas'), pairNow = { a: kindOf('a'), b: kindOf('b'), ma: (cheer ? 'dance' : 'idle') as Mood, mb: (cheer ? 'dance' : 'idle') as Mood, wa: s.purse.a.wear, wb: s.purse.b.wear, only: both(today) ? undefined : me }
   const playView = (
     <section className="play" aria-label="Play">
       <div className="play-m">
         {wide && <h2 className="plain">Capsule machine</h2>}
         {toCollect.length > 0 && <section className="collect" aria-label="Points to collect"><h3 className="pen"><Coin size={20} />Within budget</h3>
-          {ready.map(c => <p key={c.x} className="collect-row"><span className="grow">{short(c.x)}<span className="mute small">{fd(c.spent)} of {fd(c.budget)}</span></span><b>+{c.n}</b></p>)}
-          {ready.length > 0 && <button className="btn primary full" onClick={() => collect(ready)}>Collect {ready.reduce((n, c) => n + c.n, 0)} points</button>}
-          {unsure.map(c => <div key={c.x} className="collect-q"><p className="small">Nothing logged {c.x === addD(today, -1) ? 'yesterday' : `on ${short(c.x)}`}. Did you really spend nothing?</p><div className="two"><button className="btn small-b" onClick={() => collect([c])}>Yes, +{c.n}</button><button className="btn small-b" onClick={() => { goDay(c.x); setTimeout(() => openRef.current(c.x), 60) }}>Log spending</button></div></div>)}
+          {ready.map(c => <p key={c.x + c.w} className="collect-row">{ready.some(z => z.w !== me) && face(c.w, 28)}<span className="grow">{short(c.x)}<span className="mute small">{fd(c.spent)} of {fd(c.budget)}</span></span><b>+{c.n}</b></p>)}
+          {ready.length > 0 && <button className="btn primary full" onClick={() => collect(ready)}>Collect {sumN(ready)} points</button>}
+          {unsure.length > 0 && <div className="collect-q"><p className="small">Nothing logged {askDay === addD(today, -1) ? 'yesterday' : `on ${short(askDay!)}`}. {unsure.length > 1 ? 'Did you both' : unsure[0].w === me ? 'Did you' : `Did ${who(unsure[0].w)}`} really spend nothing?</p><div className="two"><button className="btn small-b" onClick={() => collect(unsure)}>Yes, +{unsure[0].n}{unsure.length > 1 ? ' each' : ''}</button><button className="btn small-b" onClick={() => { goDay(askDay!); setTimeout(() => openRef.current(askDay!), 60) }}>Log spending</button></div></div>}
         </section>}
         {choose(mode, [['ideas', 'Ideas'], ['prizes', 'Prizes']], v => setPmode(v), 'What is in the machine')}
         {mode === 'prizes' ? <>
+        {players.length > 1 && choose(spinner, AB.map(w => [w, `${who(w)}, ${pot(w)}`] as ['a' | 'b', string]), v => setTurner(v), 'Whose points')}
         <div className="points"><Coin size={34} /><b>{points}</b><span className="grow"><span className="pen">point{points === 1 ? '' : 's'}</span><span className="mute small">{dayBudget ? '10 for a day within budget, and up to 10 more the further under you are' : 'Set a day budget to start earning'}</span></span>{!dayBudget && <button className="btn small-b" onClick={openBudgets}>Set it</button>}</div>
+        {s.apart && both(today) && <p className="mute small center-t">{poss(who(them))} points and outfits are on their own phone.</p>}
         <button className="machine-b" tabIndex={-1} aria-hidden="true" onClick={spin}><Machine prizes colors={MIX} out={won} pair={pairNow} /></button>
         {owned.size >= ALL.length ? <p className="center-t pen">You’ve found every outfit in every color!</p>
           : <button className="btn primary full" onClick={spin} disabled={!!won || points < SPIN}>{won ? 'Here it comes' : points < SPIN ? `${SPIN - points} more point${SPIN - points === 1 ? '' : 's'} for a spin` : `Spin for ${SPIN} points`}</button>}
-        <button className="closet-b" onClick={() => setSheet({ t: 'wins' })}><span className="closet-f">{face('a', 38)}{face('b', 38)}</span><span className="grow"><span className="pen">Closet</span><span className="mute small">{designs.size} of {Object.keys(WEARS).length} outfits found</span></span><Chev d="r" /></button>
+        <button className="closet-b" onClick={() => { setDressing(spinner); setSheet({ t: 'wins' }) }}><span className="closet-f">{players.map(w => <span key={w}>{face(w, 38)}</span>)}</span><span className="grow"><span className="pen">Closet</span><span className="mute small">{foundBy(spinner)} of {Object.keys(WEARS).length} outfits found</span></span><Chev d="r" /></button>
         </> : <>
         {filters.filter(([k, , n]) => k !== 'all' && n).length > 1 && <div className="chips" role="group" aria-label="Which ideas are in the machine">{filters.filter(([k, , n]) => k === 'all' || n).map(([k, name, n]) => { const c = k === 'all' ? 'var(--pri)' : L(k)?.color || 'var(--mute)'; return <button key={k || 'none'} aria-pressed={capNow === k} disabled={!!falling} onClick={() => setCapL(k)} style={{ borderColor: c, ...(capNow === k ? { background: `color-mix(in srgb, ${c} 24%, var(--card))` } : {}) }}>{name} {n}</button> })}</div>}
         <button className="machine-b" tabIndex={-1} aria-hidden="true" onClick={turn}><Machine colors={pool.map(colorOf)} out={falling ? colorOf(falling) : null} pair={pairNow} /></button>
@@ -929,7 +952,7 @@ export default function App() {
     const go = (n: number) => { setBar(null); setSheet({ t: 'recap', m: iso(new Date(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).slice(0, 7), w }) }
     const yours = isYou(who(w)), peak = Math.max(top, bD) || 1, day = (i: number) => `${m}-${String(i + 1).padStart(2, '0')}`, diff = tot - prev
     return <>
-      <div className="h-row recap-nav">{choose(w, [['a', nA], ['b', nB]], v => { setBar(null); setSheet({ t: 'recap', m, w: v }) }, 'Whose recap')}<span className="step"><button className="sq" aria-label="Previous month" onClick={() => go(-1)}><Chev d="l" /></button><button className="sq" aria-label="Next month" disabled={m >= today.slice(0, 7)} onClick={() => go(1)}><Chev d="r" /></button></span></div>
+      <div className="h-row recap-nav">{w !== me || s.expenses.some(e => !e.settle && e.date.slice(0, 7) === m && share(e)[them] > .004) ? choose(w, [['a', nA], ['b', nB]], v => { setBar(null); setSheet({ t: 'recap', m, w: v }) }, 'Whose recap') : <span className="grow" />}<span className="step"><button className="sq" aria-label="Previous month" onClick={() => go(-1)}><Chev d="l" /></button><button className="sq" aria-label="Next month" disabled={m >= today.slice(0, 7)} onClick={() => go(1)}><Chev d="r" /></button></span></div>
       {!got.length ? <p className="mute">{yours ? 'You didn’t log any spending' : `No spending logged for ${who(w)}`} in {MONL[+m.slice(5) - 1]}.</p> : <>
         <div><p className="mute small">{yours ? 'You spent' : `${who(w)} spent`}{live ? ' so far' : ''}</p><p className="huge">{fd(tot)}</p>
           {prev > 0 && !live && <p className="small">{Math.abs(diff) < 1 ? `About the same as ${prevName}` : `${fd(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than ${prevName}`}</p>}
@@ -1035,10 +1058,11 @@ export default function App() {
       <label className="field">What for<input value={d.title} placeholder="Dinner, taxi, tickets" onChange={e => dd({ title: e.target.value })} /></label>
       <div className="h-row"><span className="small">Category</span><button className="link" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats', back: true }) }}>Edit categories</button></div>
       <div className="chips">{s.cats.map(c => { const col = slotColor(c.slot); return <button key={c.id} aria-pressed={d.cat === c.id} onClick={() => dd({ cat: c.id })} style={d.cat === c.id ? { background: `color-mix(in srgb, ${col} 24%, var(--card))`, borderColor: col } : { borderColor: col }}>{c.name || 'Unnamed'}</button> })}</div>
+      {mineOnly ? (duo || !square) && <button className="link" onClick={() => dd({ shared: true })}>Split this with {who(them)}</button> : <>
       <span className="small">Who paid</span>
       {choose(d.paid, [['a', nA], ['b', nB]], v => dd({ paid: v }), 'Who paid')}
       <span className="small">Who it was for</span>
-      {chooseStack(d.split, [['equal', 'Both of you, 50/50'], ['payer', `Just ${obj(who(d.paid))}`], ['other', `All for ${obj(who(d.paid === 'a' ? 'b' : 'a'))}`]], v => dd({ split: v }), 'Who it was for')}
+      {chooseStack(d.split, [['equal', 'Both of you, 50/50'], ['payer', `Just ${obj(who(d.paid))}`], ['other', `All for ${obj(who(d.paid === 'a' ? 'b' : 'a'))}`]], v => dd({ split: v }), 'Who it was for')}</>}
       <label className="field">Date<input type="date" value={d.eDate} onChange={e => dd({ eDate: e.target.value })} /></label>
       {oneOffSwitch(d.oneOff, v => dd({ oneOff: v }))}
       {amt > 0 && (() => { const e = draftExp(), all = [...s.expenses, e]; return (['a', 'b'] as const).map(w => { if (share(e)[w] < .005) return null
@@ -1050,28 +1074,29 @@ export default function App() {
     if (sheet.t === 'exp') { const e = s.expenses.find(x => x.id === sheet.id); if (!e) return null
       return <>
         <p className="huge">{fd(toU(e))}</p>
-        <p className="mute small">{e.cur !== 'USD' && `${inCur(e.cur, e.amount)}. `}{C(e.cat).name}, {long(e.date)}. {splitText(e)}.</p>
+        <p className="mute small">{e.cur !== 'USD' && `${inCur(e.cur, e.amount)}. `}{C(e.cat).name}, {long(e.date)}.{!own(e) && ` ${splitText(e)}.`}</p>
         {oneOffSwitch(!!e.oneOff, v => up({ expenses: s.expenses.map(x => { if (x.id !== e.id) return x; const { oneOff: _o, ...rest } = x; return v ? { ...rest, oneOff: true as const } : rest }) }))}
         <div className="two"><button className="btn" onClick={() => { removeExpense(e); setSheet(null) }}>Delete</button><button className="btn primary" onClick={() => setSheet(null)}>Done</button></div>
       </> }
     if (sheet.t === 'buds') return <>
-      <div className="bud-stage sky-day">{(['a', 'b'] as const).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} wear={s.purse.wear[w]} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
-      {(['a', 'b'] as const).map(w => <div key={w} className="bud-pick" role="group" aria-label={`Buddy for ${who(w)}`}><p className="pen">{who(w)}</p>
+      <div className="bud-stage sky-day">{(duo ? AB : [me]).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} wear={s.purse[w].wear} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
+      {(duo ? [me, them] : [me]).map(w => <div key={w} className="bud-pick" role="group" aria-label={`Buddy for ${who(w)}`}><p className="pen">{who(w)}{w !== me && <span className="mute small"> joins on trip days</span>}</p>
         <div>{(Object.keys(BUDDIES) as BuddyKind[]).map(k => <button key={k} aria-pressed={kindOf(w) === k} onClick={() => { up({ buds: { ...s.buds, [w]: k } }); hop() }}><Buddy kind={k} who={w} size={44} head /><span>{BUDDIES[k].name}</span></button>)}</div></div>)}
       <div className="two"><button className="btn" onClick={() => setSheet({ t: 'wins' })}>Dress them up</button><button className="btn primary" onClick={() => setSheet(null)}>Done</button></div>
     </>
-    if (sheet.t === 'prize') { const p = s.purse.prizes.find(x => x.id === sheet.id), o = p && wearOf(p.what); if (!p || !o) return null
+    if (sheet.t === 'prize') { const w = sheet.w, mine = s.purse[w], p = mine.prizes.find(x => x.id === sheet.id), o = p && wearOf(p.what); if (!p || !o) return null
+      const on_ = mine.wear.includes(p.what)
       return <>
         <div className={'cap-open prize-open' + (o.rare === 3 ? ' gold' : '')} style={{ ['--c' as any]: RARE_COL[o.rare] }}><i className="lid" /><span><WearArt k={p.what} size={96} /></span><i className="cup" />{CONF.map(([x, c, d_], n) => <em key={n} style={{ left: x + '%', background: c, animationDelay: d_ + 's' }} />)}</div>
         <p className="center-t cap-t">{o.name}</p>
-        <p className="center-t mute small">{RARE[o.rare]}{s.purse.prizes.some(x => x !== p && x.what.split('-')[0] === p.what.split('-')[0]) ? ', in a new color' : ''}</p>
-        <div className="two">{(['a', 'b'] as const).map(z => { const on_ = s.purse.wear[z].includes(p.what); return <button key={z} className={'btn try' + (on_ ? ' primary' : '')} aria-pressed={on_} onClick={() => putOnBuddy(z, o.slot, on_ ? null : p.what)}><Buddy kind={kindOf(z)} who={z} size={64} wear={[...s.purse.wear[z].filter(k => wearOf(k)!.slot !== o.slot), p.what]} />{on_ ? 'Wearing it' : `Put on ${isYou(who(z)) ? 'yours' : poss(who(z))}`}</button> })}</div>
-        <div className="two"><button className="btn" onClick={() => setSheet(null)}>Done</button><button className="btn primary" disabled={points < SPIN || owned.size >= ALL.length} onClick={() => { setSheet(null); setTimeout(() => spinRef.current(), 450) }}>Spin again</button></div>
+        <p className="center-t mute small">{RARE[o.rare]}{mine.prizes.some(x => x !== p && x.what.split('-')[0] === p.what.split('-')[0]) ? ', in a new color' : ''}{players.length > 1 ? `, for ${obj(who(w))}` : ''}</p>
+        <button className={'btn full try' + (on_ ? '' : ' primary')} aria-pressed={on_} onClick={() => putOnBuddy(w, o.slot, on_ ? null : p.what)}><Buddy kind={kindOf(w)} who={w} size={78} wear={[...mine.wear.filter(k => wearOf(k)!.slot !== o.slot), p.what]} mood={on_ ? 'dance' : 'idle'} />{on_ ? 'Take it off' : 'Put it on'}</button>
+        <div className="two"><button className="btn" onClick={() => setSheet(null)}>Done</button><button className="btn" disabled={points < SPIN || owned.size >= ALL.length} onClick={() => { setSheet(null); setTimeout(() => spinRef.current(), 450) }}>Spin again</button></div>
       </> }
-    if (sheet.t === 'wins') { const z = dressing || me, on_ = s.purse.wear[z].find(k => wearOf(k)!.slot === rack), here = Object.entries(WEARS).filter(([, o]) => o.slot === rack)
+    if (sheet.t === 'wins') { const z = dressing && players.includes(dressing) ? dressing : me, wearing = s.purse[z].wear, on_ = wearing.find(k => wearOf(k)!.slot === rack), owned = new Set(s.purse[z].prizes.map(x => x.what)), here = Object.entries(WEARS).filter(([, o]) => o.slot === rack)
       return <>
-        <div className="bud-stage closet sky-day"><button aria-label={`${who(z)}: ${BUDDIES[kindOf(z)].name}`} onClick={hop}><Buddy kind={kindOf(z)} who={z} size={116} wear={s.purse.wear[z]} mood={cheer ? 'dance' : 'idle'} /></button></div>
-        {choose(z, [['a', nA], ['b', nB]], v => setDressing(v), 'Whose buddy')}
+        <div className="bud-stage closet sky-day"><button aria-label={`${who(z)}: ${BUDDIES[kindOf(z)].name}`} onClick={hop}><Buddy kind={kindOf(z)} who={z} size={116} wear={wearing} mood={cheer ? 'dance' : 'idle'} /></button></div>
+        {players.length > 1 && choose(z, [['a', nA], ['b', nB]], v => setDressing(v), 'Whose buddy')}
         {choose(rack, SLOTS_W, v => setRack(v), 'Kind of outfit')}
         <p className="mute small">{owned.size ? 'Tap one to put it on. Tap again for its next color, then to take it off.' : 'Spin the machine to fill this up.'}</p>
         <div className="wins">{here.map(([k, o]) => { const mine = o.cols.map((_, n) => `${k}-${n}`).filter(x => owned.has(x)), cur = mine.indexOf(on_ || ''), show = cur >= 0 ? mine[cur] : mine[0] || k + '-0'
@@ -1079,6 +1104,21 @@ export default function App() {
             <WearArt k={show} size={50} /><span className="pen">{mine.length ? o.name : '?'}</span><span className="dots">{o.cols.length > 1 ? o.cols.map((c, n) => <i key={n} style={owned.has(`${k}-${n}`) ? { background: c } : undefined} className={(owned.has(`${k}-${n}`) ? 'got' : '') + (show === `${k}-${n}` && cur >= 0 ? ' now' : '')} />) : null}</span></button> })}</div>
         <p className="mute small">Purple border is rare, gold is super rare. {owned.size} of {ALL.length} found, counting every color.</p>
         <button className="btn full" onClick={() => setSheet(null)}>Done</button>
+      </> }
+    if (sheet.t === 'gift') { const p = partnerCopy(s, me, ''), left = s.items.length - p.items.length, n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`
+      return <>
+        <div className="gift-top"><Buddy kind={kindOf(them)} who={them} size={92} wear={s.purse[them].wear} mood="dance" /><p>A file that starts {who(them)} off with their own app, without starting from zero.</p></div>
+        <ul className="gift-list"><li><b>{list(p.trips.map(t => t.name)) || 'No trips yet'}</b>, with {n(p.items.filter(i => i.date).length, 'plan')}, {n(p.items.filter(i => !i.date).length, 'idea')} and {n(p.bookings.length, 'booking')}</li><li><b>{n(pot(them), 'point')}</b> and <b>{n(s.purse[them].prizes.length, 'outfit')}</b> of their own</li><li>Trip and shared spending, {n(p.expenses.length, 'expense')}</li></ul>
+        <p className="mute small">{left ? `${n(left, 'plan')} of your own ${left === 1 ? 'stays' : 'stay'} out of it, and so does` : 'It leaves out'} your spending on days that are just yours.</p>
+        <label className="field">What should their app call you?<input value={callMe ?? (isYou(who(me)) ? '' : who(me))} placeholder="Your name" maxLength={30} onChange={e => setCallMe(e.target.value)} /></label>
+        <button className="btn primary full" onClick={saveGift}>Save the file</button>
+        <p className="small">Then send it to them. On their phone: open the app, tap ⋯, <b>Restore backup</b>, and pick the file.</p>
+      </> }
+    if (sheet.t === 'take' && gift) { const g = gift.data, own_ = takeIn(s, g).own
+      return <>
+        <div className="gift-top"><Buddy kind={g.buds.a as BuddyKind} who="a" size={92} wear={g.purse.a.wear} mood="dance" /><p>{g.names.b} made this for you. It has {list(g.trips.map(t => t.name)) || 'your shared plans'}, your buddy, {pointsIn(g.purse.a)} points and {g.purse.a.prizes.length} outfit{g.purse.a.prizes.length === 1 ? '' : 's'}.</p></div>
+        <p className="mute small">{own_ ? 'Everything you already have here stays. If a trip plan is in both, theirs is used.' : `From here on it’s your own app. ${g.names.b} shows up on trip days.`}</p>
+        <button className="btn primary full" onClick={applyGift}>{own_ ? 'Add it to my app' : 'Set up my app'}</button>
       </> }
     if (sheet.t === 'cap') { const i = s.items.find(x => x.id === sheet.id); if (!i || i.date) return null
       const x = freeFor(i), l = L(i.label)
@@ -1159,10 +1199,11 @@ export default function App() {
       <button className="btn primary full" onClick={saveEdit}>Save</button>
     </>
     if (sheet.t === 'more') return <>
-      <button className="btn full bud-more" onClick={() => setSheet({ t: 'buds' })}>{face('a', 30)}{face('b', 30)}Choose your buddies</button>
+      <button className="btn full bud-more" onClick={() => setSheet({ t: 'buds' })}>{face(me, 30)}{duo && face(them, 30)}{duo ? 'Choose your buddies' : 'Choose your buddy'}</button>
       <div className="more-group">
         <h3 className="date-h">Two phones</h3>
-        <p className="small">Each of you logs on your own phone. Send your file in any chat, and the other person adds it here. Nothing is replaced or counted twice.</p>
+        {duo && <button className="btn full" onClick={() => setSheet({ t: 'gift' })}>{s.apart ? `Send ${who(them)} the trip again` : `Give ${who(them)} their own copy`}</button>}
+        <p className="small">Once you each have the app, swap files to keep trip spending and points the same on both. Only trips and shared spending are sent, and nothing is counted twice.</p>
         <div className="two"><button className="btn primary" onClick={sendMine}>Send my entries</button><button className="btn" onClick={() => mergeIn.current?.click()}>Add a file from another phone</button></div>
       </div>
       <div className="more-group">
@@ -1192,18 +1233,19 @@ export default function App() {
               <label className="field">Starts<input type="date" value={t.start} onChange={e => { const v = e.target.value; if (isDate(v)) up({ trips: s.trips.map(x => x.id === t.id ? { ...x, start: v, end: x.end < v ? v : x.end } : x) }) }} /></label>
               <label className="field">Ends<input type="date" value={t.end} min={t.start} onChange={e => { const v = e.target.value; if (isDate(v)) up({ trips: s.trips.map(x => x.id === t.id ? { ...x, end: v < x.start ? x.start : v } : x) }) }} /></label>
             </div>
+            <button className="switch" role="switch" aria-checked={!t.solo} onClick={() => up({ trips: s.trips.map(x => { if (x.id !== t.id) return x; const { solo: _s, ...y } = x; return x.solo ? y : { ...y, solo: true as const } }) })}><span className="grow"><span className="pen">{who(them)} is coming</span></span><i aria-hidden="true" /></button>
           </div>))}
         <button className="btn full" onClick={() => up({ trips: [...s.trips, { id: uid(), name: 'New trip', start: sel, end: addD(sel, 6) }] })}>Add a trip starting {short(sel)}</button>
       </div>
       {canInstall && <div className="more-group"><h3 className="date-h">Install</h3><button className="btn full" onClick={async () => { const p = window.__bip; if (!p) return; p.prompt(); try { await p.userChoice } catch { /* ignore */ } window.__bip = null; setCanInstall(false) }}>Install this app</button></div>}
     </>
-    if (sheet.t === 'budget') { const n = (v: string) => { const x = Math.round((parseFloat((v || '').replace(/[$,]/g, '')) || 0) * 100) / 100; return x > 0 ? x : null }, day = n(bd.day?.[me])
+    if (sheet.t === 'budget') { const cols = duo ? AB : [me] as const, n = (v: string) => { const x = Math.round((parseFloat((v || '').replace(/[$,]/g, '')) || 0) * 100) / 100; return x > 0 ? x : null }, day = n(bd.day?.[me])
       const rows: [string, string][] = [['day', 'Each day'], ['week', 'Each week'], ['month', 'Each month'], ...(curTrip ? [[tripKey, curTrip.name]] as [string, string][] : [])]
       return <>
-        <p className="small">In US dollars. Leave any of them empty. Each person's spending is half of anything split 50/50, and all of anything just for them.</p>
-        <div className="bud-grid" role="group" aria-label="Budgets">
-          <span /><b>{nA}</b><b>{nB}</b>
-          {rows.map(([k, name]) => [<span key={k} className="bud-n">{name}</span>, ...(['a', 'b'] as const).map(w => <input key={k + w} aria-label={`${poss(who(w))} budget, ${name.toLowerCase()}, US dollars`} inputMode="decimal" placeholder="None" value={bd[k]?.[w] || ''} onChange={e => { const v = e.target.value; setBd(o => ({ ...o, [k]: { ...(o[k] || { a: '', b: '' }), [w]: v } })) }} />)])}
+        <p className="small">In US dollars. Leave any of them empty.{duo && ` A split expense counts half for each of you. ${poss(who(them))} day budget only matters on trip days.`}</p>
+        <div className={'bud-grid' + (cols.length < 2 ? ' one' : '')} role="group" aria-label="Budgets">
+          <span />{cols.map(w => <b key={w}>{who(w)}</b>)}
+          {rows.map(([k, name]) => [<span key={k} className="bud-n">{name}</span>, ...cols.map(w => <input key={k + w} aria-label={`${poss(who(w))} budget, ${name.toLowerCase()}, US dollars`} inputMode="decimal" placeholder="None" value={bd[k]?.[w] || ''} onChange={e => { const v = e.target.value; setBd(o => ({ ...o, [k]: { ...(o[k] || { a: '', b: '' }), [w]: v } })) }} />)])}
         </div>
         <p className="conv">{day ? `${fd(day)} a day comes to ${fd(day * 7)} a week and about ${fd(Math.round(day * 365 / 12))} a month. In local money it's ${fy(day * s.rate)}, ${fh(day * s.hkd)} or ${inCur('MOP', day * s.mop)}.` : 'Weeks run Sunday to Saturday.'}</p>
         <button className="btn primary full" onClick={() => { const b = { ...s.budgets }; for (const [k] of rows) { const x = { a: n(bd[k]?.a), b: n(bd[k]?.b), cur: 'USD' as const }; if (x.a || x.b) b[k] = x; else delete b[k] } setSheet(null); act({ budgets: b }, 'Budgets saved') }}>Save budgets</button>
@@ -1253,6 +1295,7 @@ export default function App() {
             {m.expenses.slice(0, 5).map(e => <p key={e.id} className="mg-row"><span className="grow"><span className="pen">{e.settle ? 'Settled up' : e.title}</span><span className="mute small">{short(e.date)}, {splitText(e)}</span></span><span className="pen num">{inCur(e.cur, e.amount)}</span></p>)}
             {m.expenses.length > 5 && <p className="mute small">And {m.expenses.length - 5} more.</p>}</>}
           {!!m.journal.length && <p className="pen">{m.journal.length} new journal entr{m.journal.length > 1 ? 'ies' : 'y'}{pics ? `, with ${pics} photo${pics > 1 ? 's' : ''}` : ''}</p>}
+          {m.points && <p className="pen">{poss(who(them))} latest points, outfits and buddy</p>}
           {!!(m.removed.length + m.removedEntries.length) && <p className="note-box">Deleted on that phone, so removed here too: {[...m.removed.map(e => e.title), ...m.removedEntries.map(j => `${who(j.who)}'s journal entry from ${short(j.date)}`)].join(', ')}.</p>}
           {!!(m.expenses.length + m.removed.length) && <p className="via-box"><span className="small">Balance</span><span className="pen">{balanceOf(oweOf(s.expenses))}, then {balanceOf(oweOf(m.data.expenses)).replace(/^You’re/, 'you’re')}</span></p>}
           {m.bothSettled && <p className="note-box">You've each logged a settle-up the other doesn't have. If it was the same payment, delete one of them after adding.</p>}
@@ -1268,7 +1311,7 @@ export default function App() {
   }
   const titles: Record<string, string> = {
     add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
-    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed?.of ? 'Change just this day' : s.items.some(i => i.id === ed?.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', cap: 'You got a capsule', prize: 'You won a prize', wins: 'Closet', buds: 'Your buddies', keep: (() => { const i = sheet?.t === 'keep' ? itemOf(sheet.id) : null; return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed?.of ? 'Change just this day' : s.items.some(i => i.id === ed?.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', cap: 'You got a capsule', prize: 'You won a prize', wins: 'Closet', gift: `A copy for ${who(them)}`, take: 'Your own copy', buds: 'Your buddies', keep: (() => { const i = sheet?.t === 'keep' ? itemOf(sheet.id) : null; return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
   }
 
   const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']]) as [View, string][]
@@ -1280,7 +1323,7 @@ export default function App() {
       {masthead}
       <div style={{ height: headH }} aria-hidden="true" />
       <div className={wide ? 'panes' : 'one'}>
-        {wide && <aside className="left">{calView}<div className="mini-bill"><p className="mute small">Spent together, {periodName}</p><p className="pen big">{fd(total)}</p><p className="small">{balance}</p></div></aside>}
+        {wide && <aside className="left">{calView}<div className="mini-bill"><p className="mute small">Spent{folk().length > 1 ? ' together' : ''}, {periodName}</p><p className="pen big">{fd(total)}</p>{(!square || both(today)) && <p className="small">{balance}</p>}</div></aside>}
         <main className="right">{main}</main>
       </div>
       <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
