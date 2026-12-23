@@ -1,0 +1,39 @@
+/* Give filled clothing pieces the same ink edge as the character. */
+.pp-wear path[stroke="none"] { stroke: #563939; stroke-width: 1.25; paint-order: stroke fill; }
+.bud-stage, .bud-stage.closet {
+  position:relative; isolation:isolate; overflow:hidden; background:#d49664;
+  padding: 22px 0 14px; gap: 8px;
+}
+.bud-stage .pp-nook {
+  position:absolute; z-index:-1; inset:0; width:100%;height:100%; max-width:none;
+  pointer-events:none;
+}
+.bud-stage button { position:relative; isolation:isolate; }
+.bud-stage button::after {
+  content:""; position:absolute; bottom:-3px; left:6%; width:88%; height:10%;
+  z-index:-1; border-radius:50%; background:rgba(61,49,49,.27);
+}
+.bud-stage button:focus-visible {outline:3px solid #fff6ce;outline-offset:1px;border-radius:16px;}
+@media (prefers-reduced-motion:no-preference) {
+  .pp-steam { animation: pp-steam 3.5s ease-out infinite; }
+  @keyframes pp-steam { 0% { transform:translateY(3px);opacity:0 } 35% {opacity:.96} 85%,100% {transform:translateY(-7px);opacity:0} }
+}
+
+/* Keep the original 74 px shelf rows, item sizes and interactions. */
+.shelf .boards {
+  --wall: #ffefd6; --board: #c88455; --board-2: #995634;
+  border-color: var(--board); border-radius: 16px; border-bottom-width: 5px;
+  box-shadow: inset 0 3px 0 rgba(114,64,42,.14), 0 2px 0 #874d32;
+  background-image:
+    repeating-linear-gradient(to bottom, transparent 0 60px, #f4bf81 60px 63px, var(--board) 63px 69px, var(--board-2) 69px 71px, #75442f29 71px 74px),
+    repeating-linear-gradient(90deg, transparent 0 38px, #9650370e 38px 40px);
+  background-color: var(--wall);
+}
+:root[data-theme=dark] .shelf .boards { --wall:#453744; --board:#a96d48; --board-2:#593733; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) .shelf .boards { --wall:#453744; --board:#a96d48; --board-2:#593733; }
+}
+@media (min-height: 650px) {
+  .drawer-in .bud-stage.closet { position:sticky; top:0; z-index:2; }
+  .drawer-in:has(.bud-stage.closet) { scroll-padding-top:186px; }
+}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type React from 'react'
-import { Scene, Postmark, SlotArt, KindArt, sceneFor, skyAt } from './art'
+import { Scene, Nook, Postmark, SlotArt, KindArt, sceneFor, skyAt } from './art'
 import { Buddy, scarves, BUDDIES, type BuddyKind, type Mood } from './buddies'
 import { Machine } from './capsule'
 import { SPIN, dayPoints, pointsIn, drawPrize, WEARS, SLOTS_W, wearOf, WearArt, ALL, RARE, RARE_COL, Coin, type Slot } from './prizes'
@@ -1104,7 +1104,7 @@ export default function App() {
         <div className="two"><button className="btn" onClick={() => { removeExpense(e); setSheet(null) }}>Delete</button><button className="btn primary" onClick={() => setSheet(null)}>Done</button></div>
       </> }
     if (sheet.t === 'buds') return <>
-      <div className="bud-stage sky-day">{(duo ? AB : [me]).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} wear={s.purse[w].wear} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
+      <div className="bud-stage sky-day"><Nook sky={sky} />{(duo ? AB : [me]).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} wear={s.purse[w].wear} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
       {(duo ? [me, them] : [me]).map(w => <div key={w} className="bud-pick" role="group" aria-label={`Buddy for ${who(w)}`}><p className="pen">{who(w)}{w !== me && <span className="mute small"> joins on trip days</span>}</p>
         {w !== me && nickField}
         <div>{(Object.keys(BUDDIES) as BuddyKind[]).map(k => <button key={k} aria-pressed={kindOf(w) === k} onClick={() => { up({ buds: { ...s.buds, [w]: k } }); hop() }}><Buddy kind={k} who={w} size={44} head /><span>{BUDDIES[k].name}</span></button>)}</div></div>)}
@@ -1121,7 +1121,7 @@ export default function App() {
       </> }
     if (sheet.t === 'wins') { const z = dressing && players.includes(dressing) ? dressing : me, wearing = s.purse[z].wear, on_ = wearing.find(k => wearOf(k)!.slot === rack), owned = new Set(s.purse[z].prizes.map(x => x.what)), here = Object.entries(WEARS).filter(([, o]) => o.slot === rack)
       return <>
-        <div className="bud-stage closet sky-day"><button aria-label={`${who(z)}: ${BUDDIES[kindOf(z)].name}`} onClick={hop}><Buddy kind={kindOf(z)} who={z} size={116} wear={wearing} mood={cheer ? 'dance' : 'idle'} /></button></div>
+        <div className="bud-stage closet sky-day"><Nook sky={sky} /><button aria-label={`${who(z)}: ${BUDDIES[kindOf(z)].name}`} onClick={hop}><Buddy kind={kindOf(z)} who={z} size={116} wear={wearing} mood={cheer ? 'dance' : 'idle'} /></button></div>
         {players.length > 1 && choose(z, [['a', nA], ['b', nB]], v => setDressing(v), 'Whose buddy')}
         {choose(rack, SLOTS_W, v => setRack(v), 'Kind of outfit')}
         <p className="mute small">{owned.size ? 'Tap one to put it on. Tap again for its next color, then to take it off.' : 'Spin the machine to fill this up.'}</p>
@@ -1373,7 +1373,7 @@ export default function App() {
 
       <Drawer open={!!sheet} onOpenChange={o => { if (!o) setSheet(null) }} shouldScaleBackground={false}>
         <DrawerContent className={'drawer' + (sheet?.t === 'photo' ? ' full' : '')} onPointerDownOutside={e => { if (onToast.current) e.preventDefault() }}>
-          <div className="drawer-in">
+          <div className="drawer-in" key={sheet?.t === 'wins' ? 'closet' : 'drawer'}>
             <DrawerTitle className="drawer-t">{sheet ? titles[sheet.t] : ''}</DrawerTitle>
             <DrawerDescription className="vh">Make your choice, then close this panel.</DrawerDescription>
             {drawerBody()}
