@@ -1,11 +1,11 @@
 /* Offline support: keeps every file of the app on the phone.
    Files come from the phone first and are refreshed in the background when online.
    A new version of this file (new CACHE name) is how an update reaches installed apps. */
-const CACHE = 'trip-planner-073dd8fa52';
+const CACHE = 'trip-planner-b889a126af';
 const FILES = [
  "./index.html",
- "./assets/index-CgkvZVya.js",
- "./assets/index-qK4tZ-2V.css",
+ "./assets/index-DB4tVZzZ.css",
+ "./assets/index-D_nX5WAh.js",
  "./fonts/barlow-400.woff2",
  "./fonts/barlow-500.woff2",
  "./fonts/barlow-600.woff2",

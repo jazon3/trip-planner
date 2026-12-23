@@ -131,9 +131,7 @@ h1, h2, h3, .cond { font-family: "Barlow Condensed", Barlow, sans-serif; }
 .check { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--mute); display: grid; place-items: center; color: var(--on-ink); }
 .check { color: var(--on-pri); }
 .check.on { background: var(--pri); border-color: var(--pri); }
-.stamp { width: 42px; height: 42px; color: var(--c); overflow: visible; }
-:root[data-theme=dark] .stamp { color: color-mix(in srgb, var(--c) 55%, #fff); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .stamp { color: color-mix(in srgb, var(--c) 55%, #fff); } }
+.stamp { width: 44px; height: 44px; overflow: visible; }
 @media (prefers-reduced-motion: no-preference) { .stamp { animation: thunk .3s cubic-bezier(.2, 1.5, .45, 1); } @keyframes thunk { from { transform: scale(1.7) rotate(-8deg); opacity: 0; } } }
 .line-main { flex: 1; text-align: left; border: 0; background: none; padding: 2px 0; display: flex; flex-direction: column; gap: 2px; }
 .line-t { font-size: 16px; line-height: 1.3; font-weight: 600; }
@@ -447,13 +445,10 @@ input[type=date] { min-width: 0; width: 100%; }
 @media (min-width: 700px) { .journal .photos { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 /* Buddies */
-.bud, .bud-head, .bud .arm, .blink, .sweat, .zzz { transform-box: fill-box; transform-origin: 50% 100%; }
-.bud .arm { transform-origin: 50% 15%; } .blink { transform-origin: center; }
+.bud, .bud-head, .blink, .sweat, .zzz { transform-box: fill-box; transform-origin: 50% 100%; }
+.blink { transform-origin: center; }
 .buddy { display: block; overflow: visible; flex: none; }
-.bud.dance .arm.l { transform: rotate(140deg); } .bud.dance .arm.r { transform: rotate(-140deg); }
-.bud.worried .arm.l { transform: rotate(155deg) translateY(-3px); } .bud.worried .arm.r { transform: rotate(-155deg) translateY(-3px); }
 .zzz { color: #fff; }
-.bud.holding .arm.r { transform: none; }
 .crew-btn { position: absolute; right: 0; bottom: 0; width: 160px; height: 96px; border: 0; background: none; border-radius: 20px; }
 @media (prefers-reduced-motion: no-preference) {
   .blink { animation: blink 4.6s infinite; } g + g > .bud .blink { animation-delay: 1.7s; }
@@ -509,10 +504,8 @@ input[type=date] { min-width: 0; width: 100%; }
 @media (min-width: 1000px) { .play { grid-template-columns: 340px minmax(0, 1fr); gap: 28px; } .play .old-journal { grid-column: 1 / -1; } }
 .cap-open { position: relative; height: 170px; border-radius: 18px; background: var(--wall); display: grid; place-items: center; overflow: hidden; }
 .cap-open span { position: relative; z-index: 1; }
-.cap-open i { position: absolute; left: 50%; width: 132px; height: 66px; margin-left: -66px; border: 2px solid rgba(40, 50, 80, .28); }
-.cap-open .lid { top: 4px; border-radius: 66px 66px 6px 6px; background: var(--c); transform: translateX(-74px) rotate(-38deg); }
-.cap-open .cup { bottom: 6px; border-radius: 6px 6px 66px 66px; background: #fffaf0; }
-.cap-open span { margin-bottom: 26px; }
+.cap-open .open-cap { position: absolute; inset: 0; width: 100%; height: 100%; } .cap-open .lid { transform-box: fill-box; transform-origin: 80% 90%; }
+.cap-open span { margin-bottom: 34px; }
 .cap-t { font: 700 26px/1.12 "Barlow Condensed", sans-serif; overflow-wrap: anywhere; }
 .cap-note { -webkit-line-clamp: 3; }
 @media (prefers-reduced-motion: no-preference) {
@@ -523,7 +516,7 @@ input[type=date] { min-width: 0; width: 100%; }
   @keyframes knob { to { transform: rotate(360deg); } }
   @keyframes jiggle { from { transform: translate(-1.5px, 0); } to { transform: translate(1.5px, -3px); } }
   @keyframes drop { 0%, 54% { transform: translateY(-34px); opacity: 0; } 56% { transform: translateY(-30px); opacity: 1; } 68% { transform: none; } 75% { transform: translateY(-9px); } 83% { transform: none; } 88% { transform: translateY(-3px); } 92%, 100% { transform: none; } }
-  @keyframes lid { from { transform: translate(0, 32px); } }
+  @keyframes lid { from { transform: translate(84px, 34px) rotate(30deg); } }
 }
 
 /* What a plan carries: checklist, repeat, reminders, priority, tags */

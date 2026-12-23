@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type React from 'react'
 import { Scene, Nook, Postmark, SlotArt, KindArt, sceneFor, skyAt } from './art'
 import { Buddy, scarves, BUDDIES, type BuddyKind, type Mood } from './buddies'
-import { Machine } from './capsule'
+import { Machine, OpenCapsule } from './capsule'
+import { Envelope } from './stationery'
+import { Heart, Star } from './draw'
 import { SPIN, dayPoints, pointsIn, drawPrize, WEARS, SLOTS_W, wearOf, WearArt, ALL, RARE, RARE_COL, Coin, type Slot } from './prizes'
 import { runs, nextRun, copyOn, itemsOn, afterDone, rekey, ruleText, alertText, clock, reminders, calendarFile, tidyTag, extras } from './tasks'
 import { Keep, keepFor, keepName, tintOf } from './souvenirs'
@@ -41,25 +43,19 @@ const STAMPS: { k: 'ring' | 'star' | 'heart'; t?: string; size?: number; c: stri
   { k: 'ring', t: '済', size: 17, c: '#A65A84', r: -10 }, { k: 'ring', t: 'yay', size: 12.5, c: '#3F7CB8', r: 7 },
   { k: 'heart', c: '#B85856', r: -8 }, { k: 'ring', t: 'listo', size: 10.5, c: '#6E5EAE', r: 14 }]
 const stampFor = (id: string) => STAMPS[[...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % STAMPS.length]
-const TICK = 'M14.2 20.4l3.6 3.5 8-8.2'
+const PAPER = '#fff9dc', EDGE = '#885242'
+const SEAL = 'M' + Array.from({ length: 40 }, (_, i) => { const a = i * Math.PI / 20, r = i % 2 ? 17.1 : 19.2; return `${(20 + r * Math.cos(a)).toFixed(1)} ${(20 + r * Math.sin(a)).toFixed(1)}` }).join('L') + 'z'
+const PERF = 'M3 5' + 'q2.85 2.2 5.7 0'.repeat(6) + 'q-2.2 2.5 0 5'.repeat(6) + 'q-2.85-2.2-5.7 0'.repeat(6) + 'q2.2-2.5 0-5'.repeat(6) + 'z'
+/* A finished plan gets a word on a paper seal, or a picture stamp with a tick. Ink on paper, so it reads the same on any background. */
 function Stamp({ id }: { id: string }) {
-  const st = stampFor(id)
+  const st = stampFor(id), seal = st.k === 'ring', edge = seal ? SEAL : PERF
   return (
-    <svg viewBox="0 0 40 40" className="stamp" style={{ ['--c' as any]: st.c }} aria-hidden="true">
-      <g transform={`rotate(${st.r} 20 20)`}>
-        {st.k === 'ring' && <>
-          <circle cx="20" cy="20" r="17" fill="currentColor" fillOpacity=".1" stroke="currentColor" strokeWidth="2.4" />
-          <circle cx="20" cy="20" r="13.4" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray={st.t && st.t.length > 2 ? '2 1.6' : undefined} />
-          <text x="20" y={st.size && st.size > 14 ? 26.2 : 23.8} textAnchor="middle" fontSize={st.size} fontWeight="700" fill="currentColor" fontFamily="'Barlow Condensed', Barlow, sans-serif">{st.t}</text>
-        </>}
-        {st.k === 'star' && <>
-          <path d="M20 2.8l4.6 10.1 11 1.2-8.2 7.4 2.3 10.9L20 26.8l-9.7 5.6 2.3-10.9-8.2-7.4 11-1.2z" fill="currentColor" fillOpacity=".14" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
-          <path d={TICK} transform="translate(0 -2)" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-        </>}
-        {st.k === 'heart' && <>
-          <path d="M20 34.5S4.5 25.3 4.5 14.6C4.5 9.4 8.3 5.6 13 5.6c3 0 5.4 1.6 7 4 1.6-2.4 4-4 7-4 4.7 0 8.5 3.8 8.5 9 0 10.7-15.5 19.9-15.5 19.9z" fill="currentColor" fillOpacity=".14" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
-          <path d={TICK} transform="translate(0 -3)" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-        </>}
+    <svg viewBox="0 0 40 40" className="stamp" aria-hidden="true">
+      <g transform={`rotate(${st.r} 20 20)`} strokeLinecap="round" strokeLinejoin="round">
+        <path d={edge} transform="translate(0 1.3)" fill="#56333c" opacity=".2" /><path d={edge} fill={PAPER} stroke={EDGE} strokeWidth="1.1" />
+        {seal ? <><circle cx="20" cy="20" r="14.6" fill={st.c} fillOpacity=".12" stroke={st.c} strokeWidth="1.7" /><text x="20" y={st.size! > 14 ? 26.2 : 23.8} textAnchor="middle" fontSize={st.size} fontWeight="700" fill={st.c} fontFamily="'Barlow Condensed', Barlow, sans-serif">{st.t}</text></>
+          : <><rect x="7.5" y="9" width="25" height="22" rx="1.2" fill={st.k === 'star' ? '#8b80c5' : '#fdc1ad'} /><path d={st.k === 'star' ? Star(20, 21, 11.5, .55) : Heart(20, 20, 10.5)} fill={st.k === 'star' ? '#ffda78' : '#e0605a'} stroke="#55373a" strokeWidth="1.3" />
+            <path d="M15.6 20.4l3.2 3.2 6-6.6" fill="none" stroke={st.k === 'star' ? '#55373a' : '#fff9ec'} strokeWidth="2.7" /></>}
       </g>
     </svg>
   )
@@ -749,7 +745,7 @@ export default function App() {
   const moneyView = (
     <section className="bill" aria-label="Money">
       <section className={'stand' + (overs.length ? ' bad' : '')} aria-label="Your budgets now">
-        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{here.map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? '#454b66' : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} wear={s.purse[w].wear} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
+        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{here.map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? BUDDIES.panda.shade : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} wear={s.purse[w].wear} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
         {overs.length > 0 && <p className="stand-h"><Warn size={20} />{isYou(who(me)) ? 'You’re over budget' : `${who(me)} is over budget`}</p>}
         {anyBudget ? <>
           {now.map(x => { const k = (x.key.startsWith('trip:') ? 'trip' : x.key) as Data['period']; return (
@@ -943,7 +939,7 @@ export default function App() {
       </div>
       <section className="shelf" aria-label="Souvenirs">
         <h2 className="plain">Souvenirs<span className="mute small">{keeps.length ? `${keeps.length} so far` : 'None yet'}</span></h2>
-        <div className="boards">{(allKeeps ? keeps : keeps.slice(0, wide ? 36 : 15)).map(i => <button key={i.id} aria-label={`${keepName(keepFor(i))}, from ${i.text}`} onClick={() => setSheet({ t: 'keep', id: i.id })}><Keep k={keepFor(i)} id={i.id} size={48} />{timesOf(i) > 1 && <span className="times">×{timesOf(i)}</span>}</button>)}{!keeps.length && <p>Finish a plan and its souvenir lands here.</p>}</div>
+        <div className="boards">{(allKeeps ? keeps : keeps.slice(0, wide ? 36 : 15)).map(i => <button key={i.id} aria-label={`${keepName(keepFor(i))}, from ${i.text}`} onClick={() => setSheet({ t: 'keep', id: i.id })}><Keep k={keepFor(i)} id={i.id} size={48} />{timesOf(i) > 1 && <span className="times">×{timesOf(i)}</span>}</button>)}{!keeps.length && <p><svg viewBox="-38 -18 76 34" width="76" height="34" aria-hidden="true"><Envelope /></svg>Finish a plan and its souvenir lands here.</p>}</div>
         {keeps.length > (wide ? 36 : 15) && <button className="link" onClick={() => setAllKeeps(!allKeeps)}>{allKeeps ? 'Show fewer' : `See all ${keeps.length}`}</button>}
       </section>
       {oldPages > 0 && <button className="add-line old-journal" onClick={() => setUi(u => ({ ...u, view: 'journal' }))}>Your old journal, {oldPages} page{oldPages === 1 ? '' : 's'}</button>}
@@ -1113,7 +1109,7 @@ export default function App() {
     if (sheet.t === 'prize') { const w = sheet.w, mine = s.purse[w], p = mine.prizes.find(x => x.id === sheet.id), o = p && wearOf(p.what); if (!p || !o) return null
       const on_ = mine.wear.includes(p.what)
       return <>
-        <div className={'cap-open prize-open' + (o.rare === 3 ? ' gold' : '')} style={{ ['--c' as any]: RARE_COL[o.rare] }}><i className="lid" /><span><WearArt k={p.what} size={96} /></span><i className="cup" />{CONF.map(([x, c, d_], n) => <em key={n} style={{ left: x + '%', background: c, animationDelay: d_ + 's' }} />)}</div>
+        <div className={'cap-open prize-open' + (o.rare === 3 ? ' gold' : '')} style={{ ['--c' as any]: RARE_COL[o.rare] }}><OpenCapsule c={RARE_COL[o.rare]} /><span><WearArt k={p.what} size={96} /></span>{CONF.map(([x, c, d_], n) => <em key={n} style={{ left: x + '%', background: c, animationDelay: d_ + 's' }} />)}</div>
         <p className="center-t cap-t">{o.name}</p>
         <p className="center-t mute small">{RARE[o.rare]}{mine.prizes.some(x => x !== p && x.what.split('-')[0] === p.what.split('-')[0]) ? ', in a new color' : ''}{players.length > 1 ? `, for ${obj(who(w))}` : ''}</p>
         <button className={'btn full try' + (on_ ? '' : ' primary')} aria-pressed={on_} onClick={() => putOnBuddy(w, o.slot, on_ ? null : p.what)}><Buddy kind={kindOf(w)} who={w} size={78} wear={[...mine.wear.filter(k => wearOf(k)!.slot !== o.slot), p.what]} mood={on_ ? 'dance' : 'idle'} />{on_ ? 'Take it off' : 'Put it on'}</button>
@@ -1162,7 +1158,7 @@ export default function App() {
     if (sheet.t === 'cap') { const i = s.items.find(x => x.id === sheet.id); if (!i || i.date) return null
       const x = freeFor(i), l = L(i.label)
       return <>
-        <div className="cap-open" style={{ ['--c' as any]: colorOf(i) }}><i className="lid" /><span><Keep k={keepFor(i)} id={i.id} size={92} /></span><i className="cup" /></div>
+        <div className="cap-open" style={{ ['--c' as any]: colorOf(i) }}><OpenCapsule c={colorOf(i)} /><span><Keep k={keepFor(i)} id={i.id} size={92} /></span></div>
         <p className="center-t cap-t">{i.text}</p>
         {(l || via(i)) && <p className="center-t mute small">{[l?.name, via(i)].filter(Boolean).join('. ')}</p>}
         {i.note && <p className="small idea-note cap-note">{i.note}</p>}

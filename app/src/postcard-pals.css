@@ -1,5 +1,3 @@
-/* Give filled clothing pieces the same ink edge as the character. */
-.pp-wear path[stroke="none"] { stroke: #563939; stroke-width: 1.25; paint-order: stroke fill; }
 .bud-stage, .bud-stage.closet {
   position:relative; isolation:isolate; overflow:hidden; background:#d49664;
   padding: 22px 0 14px; gap: 8px;
@@ -37,3 +35,10 @@
   .drawer-in .bud-stage.closet { position:sticky; top:0; z-index:2; }
   .drawer-in:has(.bud-stage.closet) { scroll-padding-top:186px; }
 }
+
+/* Dark outfits still show on a dark closet: a thin light edge around the whole shape */
+:root[data-theme=dark] .win:not(.no) svg { filter: drop-shadow(0 0 .7px #fff3dc) drop-shadow(0 0 .7px #fff3dc); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .win:not(.no) svg { filter: drop-shadow(0 0 .7px #fff3dc) drop-shadow(0 0 .7px #fff3dc); } }
+/* Empty shelf: the letter stands on the first board, the words sit in the second row */
+.shelf .boards p { grid-column: 1 / -1; align-self: start; margin: 0; padding: 0 12px; line-height: 1.3; }
+.boards p svg { display: block; margin: 23px auto 29px; }

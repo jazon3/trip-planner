@@ -119,3 +119,24 @@ export function Machine({colors,out,pair,prizes}: {colors:string[];out:string|nu
     {pair&&pair.only!=='a'&&<g transform={right}><BuddyG kind={pair.b} mood={pair.mb} scarf={scarfOf('b')} wear={pair.wb}/></g>}
   </svg>
 }
+
+/** An opened capsule, for the panel that shows what came out: cream shell, coloured lid, brass rims. The prize sits over it. */
+export function OpenCapsule({c}:{c:string}) {
+  const rim=(x:number,w:number)=><><rect x={x} y="-6" width={w} height="12" rx="6" fill={brass}/><path d={`M${x+7} -2.2H${x+w*.62}`} fill="none" stroke="#fff1ae" strokeWidth="2.2"/></>
+  return <svg className="open-cap" viewBox="0 0 300 170" aria-hidden="true" {...pen} strokeWidth="2.4">
+    <ellipse cx="150" cy="162" rx="58" ry="5" fill="#644244" opacity=".15" stroke="none"/>
+    <g className="lid"><g transform="translate(66 72) rotate(-30)">
+      <path d="M-51 0A51 51 0 0 1 51 0Z" fill={c}/>
+      <path d="M-51 0A51 51 0 0 1-44-26Q-30-12 51 0Z" fill="#7a3b3b" opacity=".1" stroke="none"/>
+      <path d="M-37-17Q-28-36-8-41" fill="none" stroke="#fff" strokeWidth="7" opacity=".8"/><path d="M3-43h.1" stroke="#fff" strokeWidth="7" opacity=".8"/>
+      {rim(-56,112)}
+    </g></g>
+    <g transform="translate(150 106)">
+      <path d="M-53 0A53 53 0 0 0 53 0Z" fill={paper}/>
+      <path d="M-46 27Q0 40 46 27A53 53 0 0 1-46 27Z" fill="#7a3b3b" opacity=".12" stroke="none"/>
+      <path d="M-42 14Q-38 26-29 34" fill="none" stroke="#fffdf4" strokeWidth="6"/>
+      {rim(-58,116)}
+    </g>
+    <g stroke="none"><Glint x={232} y={44} r={9} c="#ffd264"/><Glint x={256} y={76} r={5} c="#ef9387"/><Glint x={226} y={86} r={4} c="#74b6e5"/><Glint x={30} y={132} r={6} c="#ffd264"/></g>
+  </svg>
+}
