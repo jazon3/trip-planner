@@ -798,14 +798,14 @@ export default function App() {
         <p className="mute small">{folk().length > 1 ? `Together ${fd(total)}, all` : 'All'} in US dollars at your rates. Tap a slice to see it.{aside.length > 0 && ` Not counting ${list(aside.map(e => `${e.title} (${fd(toU(e))})`))}, marked as ${aside.length > 1 ? 'one-offs' : 'a one-off'}.`}</p>
       </section>
 
-      <div className="h-row"><h2 className="plain">By category</h2><button className="btn small-b" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats' }) }}>Edit categories</button></div>
+      <section className="plate" aria-label="By category"><div className="h-row"><h2 className="plain">By category</h2><button className="btn small-b" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats' }) }}>Edit categories</button></div>
       {catRows.length ? catRows.map(k => (
         <div key={k} className="bar-row">
           <p><span className="dot" style={{ background: C(k).color, borderColor: C(k).color }} /><span className="grow">{C(k).name}</span><span className="num pen">{fd(catTot[k])}</span><span className="num mute small usd">{total ? Math.round(catTot[k] / total * 100) : 0}%</span></p>
           <span className="bar"><i style={{ width: Math.round(catTot[k] / maxC * 100) + '%', background: C(k).color }} /></span>
-        </div>)) : <p className="mute">Nothing logged for {periodName} yet. Tap Add expense to log the first one.</p>}
+        </div>)) : <p className="mute">Nothing logged for {periodName} yet. Tap Add expense to log the first one.</p>}</section>
 
-      {!!expDates.length && <h2 className="plain mt">Expenses</h2>}
+      {!!expDates.length && <section className="plate" aria-label="Expenses"><h2 className="plain">Expenses</h2>
       {expDates.map(x => (
         <div key={x}>
           <h3 className="date-h">{short(x)}</h3>
@@ -815,7 +815,7 @@ export default function App() {
               <span className="num-col"><span className="pen num">{fd(toU(e))}</span>{e.cur !== 'USD' && <span className="mute small num">{inCur(e.cur, e.amount)}</span>}</span>
               <button className="x" aria-label={`Delete ${e.title}`} onClick={() => removeExpense(e)}><X /></button>
             </div>))}
-        </div>))}
+        </div>))}</section>}
 
       <div className="settings">
         <h2 className="plain">Names and exchange rates</h2>
@@ -1363,11 +1363,12 @@ export default function App() {
 
   const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']]) as [View, string][]
   const view = ui.view === 'cal' && wide ? 'day' : ui.view
+  const stampy = view === 'day' || view === 'cal' || wide // the open sky with the day's stamp is on Day and Calendar; other tabs start higher
   const main = view === 'day' ? dayView : view === 'cal' ? calView : view === 'ideas' ? ideasView : view === 'money' ? moneyView : view === 'play' ? playView : journalView
 
   return (
-    <div className="app pp-season-planner" style={{ "--planner-head": headH + "px" } as React.CSSProperties}>
-      <SeasonalBackdrop date={monthNav && !sel.startsWith(ui.month) ? ui.month + '-15' : sel} />
+    <div className={'app pp-season-planner' + (stampy ? ' stamped' : '') + (compact ? ' scrolled' : '')} style={{ "--planner-head": headH + "px" } as React.CSSProperties}>
+      <SeasonalBackdrop date={monthNav && !sel.startsWith(ui.month) ? ui.month + '-15' : sel} stamp={stampy} />
       {masthead}
       <div style={{ height: headH }} aria-hidden="true" />
       <div className={wide ? 'panes' : 'one'}>

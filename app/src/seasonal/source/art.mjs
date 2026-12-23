@@ -210,7 +210,7 @@ export function overlaySVG(iso,{stamp=true,celebrate=true,drift=true,painted=tru
   const [ax,ay]=event?(painted&&special[info.painting]||[368,195]):anchors[info.month-1]
   const x=ax+Math.floor(random()*11)-5
   const y=ay+Math.floor(random()*16)-8
-  out+=d(x,y,.86,(ax<220?-1:1)*(5+Math.floor(random()*8)),stampFace(info)).replace('<g','<g data-stamp="'+y+'"') // how low it sits, so a short strip of sky can lift it into view
+  out+=d(x,y,.86,(ax<220?-1:1)*(5+Math.floor(random()*8)),stampFace(info)).replace('<g','<g data-stamp="'+x+' '+y+'"') // where it sits, so a layout can move it into view
  }
  if(event){
   out+=d(19,851,.76,-5,festivalSticker(holidays[0]))
