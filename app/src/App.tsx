@@ -10,7 +10,7 @@ import { Envelope } from './stationery'
 import { Heart, Star } from './draw'
 import { SPIN, dayPoints, pointsIn, drawPrize, WEARS, SLOTS_W, wearOf, WearArt, ALL, RARE, RARE_COL, Coin, type Slot } from './prizes'
 import { runs, nextRun, copyOn, itemsOn, afterDone, rekey, ruleText, alertText, clock, reminders, calendarFile, tidyTag, extras } from './tasks'
-import { Keep, keepFor, keepName, tintOf } from './souvenirs'
+import { Keep, keepFor, keepName } from './souvenirs'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
 import { bothOn, sharedPart, partnerCopy, takeIn, onlyMine, switchSide, sideOf, type Data, type Item, type Exp, type Entry, type Repeat, type Purse, type Step, type Alert, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
 
@@ -30,11 +30,11 @@ const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
 type View = 'day' | 'cal' | 'ideas' | 'money' | 'play' | 'journal'
-type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string; cap?: boolean } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'cap'; id: string } | { t: 'prize'; id: string; w: 'a' | 'b' } | { t: 'wins' } | { t: 'gift' } | { t: 'take' } | { t: 'whose'; here?: boolean }
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'prize'; id: string; w: 'a' | 'b' } | { t: 'wins' } | { t: 'gift' } | { t: 'take' } | { t: 'whose'; here?: boolean }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* Panels opened from another panel go back to it; the rest close. */
-const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'place' && s.cap ? { t: 'cap', id: s.id } : s?.t === 'edit' || s?.t === 'place' ? { t: 'detail', id: s.id }
+const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'edit' || s?.t === 'place' ? { t: 'detail', id: s.id }
   : s?.t === 'photo' ? { t: 'ticket', id: s.of } : s?.t === 'merge' || s?.t === 'gift' || s?.t === 'take' || (s?.t === 'whose' && s.here) ? { t: 'more' } : null
 const depthOf = (s: Sheet) => !s ? 0 : parentOf(s) ? 2 : 1
 
@@ -193,7 +193,7 @@ export default function App() {
   }, [])
   const [cheer, setCheer] = useState(false), ct = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), [allKeeps, setAllKeeps] = useState(false)
   const hop = () => { clearTimeout(ct.current); setCheer(true); ct.current = setTimeout(() => setCheer(false), 2400) }
-  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), [won, setWon] = useState<string | null>(null), [pmode, setPmode] = useState<'ideas' | 'prizes' | null>(null), [dressing, setDressing] = useState<'a' | 'b' | null>(null), [rack, setRack] = useState<Slot>('top'), [turner, setTurner] = useState<'a' | 'b' | null>(null), [callMe, setCallMe] = useState<string | null>(null), [gift, setGift] = useState<Backup | null>(null), [side, setSide] = useState<'same' | 'other' | null>(null), [strays, setStrays] = useState<'theirs' | 'mine'>('theirs'), [welcome, setWelcome] = useState(() => { try { return !localStorage.getItem(WELCOMED) } catch { return false } }), [mate, setMate] = useState<string | null>(null), [nick, setNick] = useState<string | null>(null), giftIn = useRef<HTMLInputElement>(null), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [won, setWon] = useState<string | null>(null), [dressing, setDressing] = useState<'a' | 'b' | null>(null), [rack, setRack] = useState<Slot>('top'), [turner, setTurner] = useState<'a' | 'b' | null>(null), [callMe, setCallMe] = useState<string | null>(null), [gift, setGift] = useState<Backup | null>(null), [side, setSide] = useState<'same' | 'other' | null>(null), [strays, setStrays] = useState<'theirs' | 'mine'>('theirs'), [welcome, setWelcome] = useState(() => { try { return !localStorage.getItem(WELCOMED) } catch { return false } }), [mate, setMate] = useState<string | null>(null), [nick, setNick] = useState<string | null>(null), giftIn = useRef<HTMLInputElement>(null), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // Keep the next two months' paintings on the phone, so the background is there without a connection.
   useEffect(() => {
     const wait = setTimeout(() => {
@@ -201,7 +201,7 @@ export default function App() {
       navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ pictures: names.map(n => `./assets/seasons/${n}.webp`) })).catch(() => {})
     }, 3000); return () => clearTimeout(wait)
   }, [])
-  useEffect(() => () => { clearTimeout(ft.current); setFalling(null); setWon(null) }, [ui.view])
+  useEffect(() => () => { clearTimeout(ft.current); setWon(null) }, [ui.view])
   const [seen, setSeen] = useState(readSeen), [stepText, setStepText] = useState(''), [tagText, setTagText] = useState(''), [al, setAl] = useState<Alert>({ days: 0, at: '09:00' }), [tf, setTf] = useState('')
   const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
@@ -578,7 +578,7 @@ export default function App() {
     if (!wide && ui.view === 'cal') return [String(cy), MONL[cm - 1]]
     if (!wide && ui.view === 'money') return [together ? `${nA} and ${nB}` : isYou(who(me)) ? 'Just you' : who(me), 'Money']
     if (!wide && ui.view === 'ideas') return [`${bank.length} not on a day yet`, 'Ideas']
-    if (!wide && ui.view === 'play') { const n = pointsIn(s.purse[me]); return [`${n} point${n === 1 ? '' : 's'}, ${bank.length} idea${bank.length === 1 ? '' : 's'}`, 'Play'] }
+    if (!wide && ui.view === 'play') { const n = pointsIn(s.purse[me]); return [`${n} point${n === 1 ? '' : 's'}`, 'Play'] }
     if (!wide && ui.view === 'journal') return [`${s.journal.length} entr${s.journal.length === 1 ? 'y' : 'ies'}`, 'Journal']
     return [`${(selTrip && !wide ? MON : MONL)[selD.getMonth()]} ${selD.getFullYear()}${selTrip ? `, ${selTrip.name} day ${Math.round((+selD - +pd(selTrip.start)) / 864e5) + 1}` : ''}`, `${WD[selD.getDay()]} ${selD.getDate()}${compact ? ' ' + MON[selD.getMonth()] : ''}`]
   }
@@ -624,7 +624,7 @@ export default function App() {
   const ready = toCollect.filter(c => c.logged), askDay = toCollect.filter(c => !c.logged).map(c => c.x).pop(), unsure = toCollect.filter(c => c.x === askDay && !c.logged), sumN = (r: Earned[]) => r.reduce((n, c) => n + c.n, 0)
   const collect = (rows: Earned[]) => {
     const got = (w: 'a' | 'b') => rows.filter(c => c.w === w); for (const w of AB) if (got(w).length) up1(w, p => ({ ...p, got: { ...p.got, ...Object.fromEntries(got(w).map(c => [c.x, c.n])) } }))
-    hop(); say(got('a').length && got('b').length ? `${sumN(got('a'))} points for ${obj(nA)}, ${sumN(got('b'))} for ${obj(nB)}` : `${sumN(rows)} points for sticking to the budget`); setPmode('prizes')
+    hop(); say(got('a').length && got('b').length ? `${sumN(got('a'))} points for ${obj(nA)}, ${sumN(got('b'))} for ${obj(nB)}` : `${sumN(rows)} points for sticking to the budget`)
   }
   const todayPoints = dayBudget ? (z => dayPoints(z.spent, z.budget))(standing(s.expenses, me, today)[0]) : 0
   const spinner = turner && players.includes(turner) ? turner : me, points = pot(spinner), owned = new Set(s.purse[spinner].prizes.map(x => x.what)), foundBy = (w: 'a' | 'b') => new Set(s.purse[w].prizes.map(x => x.what.split('-')[0])).size
@@ -716,7 +716,8 @@ export default function App() {
       <div className="foot-cells">
 {(() => { const x = standing(s.expenses, me, sel)[0], dayAside = s.expenses.reduce((n, e) => e.oneOff && e.date === sel ? n + share(e)[me] : n, 0); return (
         <button className={'cell' + (x.over ? ' bad' : '')} onClick={openExpense}><span className="mute small">{x.budget ? (isYou(who(me)) ? 'You spent this day' : `${who(me)} spent this day`) : 'Spent this day'}</span><span className="pen big">{fd(x.budget ? x.spent : daySpent)}</span>{!!x.budget && dayAside > .004 && <span className="mute small">plus {fd(dayAside)} one-off</span>}<span className="mute small cell-b">{x.over ? <><Warn size={14} />{fd(-x.left)} over</> : x.budget ? `${fd(x.left)} left of ${fd(x.budget)}` : daySpent ? 'In US dollars' : 'Nothing yet'}</span><span className="act-t">Add expense</span></button>) })()}
-        <button className="cell" onClick={() => setUi(u => ({ ...u, view: 'play' }))}><span className="mute small">Capsule machine</span><span className="pen big">{bank.length ? `${bank.length} idea${bank.length === 1 ? '' : 's'}` : 'Empty'}</span><span className="mute small">{!bank.length ? 'Add ideas to fill it' : onDay.length ? 'Waiting for a day' : 'Nothing planned? Let it pick'}</span><span className="act-t">{bank.length ? 'Go turn the handle' : 'Take a look'}</span></button>
+        {(() => { const n = pot(me), spins = Math.floor(n / SPIN); return (
+        <button className="cell" onClick={() => setUi(u => ({ ...u, view: 'play' }))}><span className="mute small">Capsule machine</span><span className="pen big">{n} point{n === 1 ? '' : 's'}</span><span className="mute small">{toCollect.length ? 'And more to collect' : spins ? `Enough for ${spins} spin${spins === 1 ? '' : 's'}` : dayBudget ? `${SPIN - n} more for a spin` : 'Set a day budget to earn some'}</span><span className="act-t">{spins || toCollect.length ? 'Go for a spin' : 'Take a look'}</span></button>) })()}
       </div>
       <button className="add-line wide" onClick={() => { dd({ bTitle: '', bTime: '', bCode: '' }); setSheet({ t: 'booking' }) }}>Add a booking: train, flight or hotel</button>
       {!wide && <p className="mute small center">Swipe sideways to change day</p>}
@@ -764,7 +765,7 @@ export default function App() {
               <span className="meter-b" aria-hidden="true"><i style={{ width: `${x.budget ? Math.min(100, x.spent / x.budget * 100) : 0}%` }} /></span>
               <span className="mute small">{fd(x.spent)}{x.budget ? ` of ${fd(x.budget)}` : ' spent'}</span>
             </button>) })}
-          {dayBudget && <button className="earn" onClick={() => { setPmode('prizes'); setUi(u => ({ ...u, view: 'play' })) }}><Coin size={20} /><span>{toCollect.length ? 'You have points to collect' : todayPoints ? `Today is worth ${todayPoints} points so far` : 'Over budget today, so no points'}</span></button>}
+          {dayBudget && <button className="earn" onClick={() => setUi(u => ({ ...u, view: 'play' }))}><Coin size={20} /><span>{toCollect.length ? 'You have points to collect' : todayPoints ? `Today is worth ${todayPoints} points so far` : 'Over budget today, so no points'}</span></button>}
           <button className="link" onClick={openBudgets}>Edit budgets</button></>
         : <><p className="pen">Set a budget for each day, week and month</p><p className="mute small">The app warns you in red as soon as you go over, and before you save the expense that does it.</p><button className="btn full" onClick={openBudgets}>Set budgets</button></>}
       </section>
@@ -905,22 +906,9 @@ export default function App() {
   )
 
   /* ---------- Play: the capsule machine and the souvenir shelf ---------- */
-  // A day's city, or the last one before it in the same trip, so an idea can be offered a free day near where it is.
-  const cityOn = (x: string) => { const tr = tripOf(x); for (let d = x; tr ? d >= tr.start : d === x; d = addD(d, -1)) if (s.dayLabels[d]) return s.dayLabels[d]; return null }
-  const playTrip = [selTrip, curTrip, soon].find(x => x && x.end >= today) || null
-  const freeDays = playTrip ? Array.from({ length: tripStats(playTrip).days }, (_, k) => addD(playTrip.start, k)).filter(x => x >= today && !s.items.some(i => i.date === x && !i.rep)) : []
-  const freeFor = (i: Item) => { const fits = freeDays.filter(x => !i.label || cityOn(x) === i.label); return fits.includes(sel) ? sel : fits[0] || null }
-  const capNow = capL !== 'all' && labelled(capL).length ? capL : 'all', pool = capNow === 'all' ? bank : labelled(capNow)
-  const colorOf = (i: Item) => tintOf(i.id) // a mix, so a machine full of one city is still cheerful
-  const turn = () => {
-    if (falling || !pool.length) return
-    const from = pool.length > 1 ? pool.filter(i => i.id !== lastCap) : pool, it = from[Math.floor(Math.random() * from.length)]
-    setFalling(it); try { navigator.vibrate?.([25, 90, 25, 90, 40]) } catch { /* some browsers refuse; it's only a buzz */ }
-    ft.current = setTimeout(() => { setFalling(null); setLastCap(it.id); hop(); setSheet({ t: 'cap', id: it.id }) }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 1800)
-  }
-  const turnRef = useRef(turn), spinRef = useRef(spin); turnRef.current = turn; spinRef.current = spin
+  const spinRef = useRef(spin); spinRef.current = spin
   const oldPages = s.journal.length + Object.values(drafts).filter(x => x.text.trim() || x.photos.length).length
-  const mode = pmode || (toCollect.length || players.some(w => pot(w) >= SPIN) ? 'prizes' : 'ideas'), pairNow = { a: kindOf('a'), b: kindOf('b'), ma: (cheer ? 'dance' : 'idle') as Mood, mb: (cheer ? 'dance' : 'idle') as Mood, wa: s.purse.a.wear, wb: s.purse.b.wear, only: together ? undefined : me }
+  const pairNow = { a: kindOf('a'), b: kindOf('b'), ma: (cheer ? 'dance' : 'idle') as Mood, mb: (cheer ? 'dance' : 'idle') as Mood, wa: s.purse.a.wear, wb: s.purse.b.wear, only: together ? undefined : me }
   const playView = (
     <section className="play" aria-label="Play">
       <div className="play-m">
@@ -930,8 +918,6 @@ export default function App() {
           {ready.length > 0 && <button className="btn primary full" onClick={() => collect(ready)}>Collect {sumN(ready)} points</button>}
           {unsure.length > 0 && <div className="collect-q"><p className="small">Nothing logged {askDay === addD(today, -1) ? 'yesterday' : `on ${short(askDay!)}`}. {unsure.length > 1 ? 'Did you both' : unsure[0].w === me ? 'Did you' : `Did ${who(unsure[0].w)}`} really spend nothing?</p><div className="two"><button className="btn small-b" onClick={() => collect(unsure)}>Yes, +{unsure[0].n}{unsure.length > 1 ? ' each' : ''}</button><button className="btn small-b" onClick={() => { goDay(askDay!); setTimeout(() => openRef.current(askDay!), 60) }}>Log spending</button></div></div>}
         </section>}
-        {choose(mode, [['ideas', 'Ideas'], ['prizes', 'Prizes']], v => setPmode(v), 'What is in the machine')}
-        {mode === 'prizes' ? <>
         {players.length > 1 && choose(spinner, AB.map(w => [w, `${who(w)}, ${pot(w)}`] as ['a' | 'b', string]), v => setTurner(v), 'Whose points')}
         <div className="points"><Coin size={34} /><b>{points}</b><span className="grow"><span className="pen">point{points === 1 ? '' : 's'}</span><span className="mute small">{dayBudget ? '10 for a day within budget, and up to 10 more the further under you are' : 'Set a day budget to start earning'}</span></span>{!dayBudget && <button className="btn small-b" onClick={openBudgets}>Set it</button>}</div>
         {s.apart && together && <p className="mute small center-t">{poss(who(them))} points and outfits are on their own phone.</p>}
@@ -939,13 +925,6 @@ export default function App() {
         {owned.size >= ALL.length ? <p className="center-t pen">You’ve found every outfit in every color!</p>
           : <button className="btn primary full" onClick={spin} disabled={!!won || points < SPIN}>{won ? 'Here it comes' : points < SPIN ? `${SPIN - points} more point${SPIN - points === 1 ? '' : 's'} for a spin` : `Spin for ${SPIN} points`}</button>}
         <button className="closet-b" onClick={() => { setDressing(spinner); setSheet({ t: 'wins' }) }}><span className="closet-f">{players.map(w => <span key={w}>{face(w, 38)}</span>)}</span><span className="grow"><span className="pen">Closet</span><span className="mute small">{foundBy(spinner)} of {Object.keys(WEARS).length} outfits found</span></span><Chev d="r" /></button>
-        </> : <>
-        {filters.filter(([k, , n]) => k !== 'all' && n).length > 1 && <div className="chips" role="group" aria-label="Which ideas are in the machine">{filters.filter(([k, , n]) => k === 'all' || n).map(([k, name, n]) => { const c = k === 'all' ? 'var(--pri)' : L(k)?.color || 'var(--mute)'; return <button key={k || 'none'} aria-pressed={capNow === k} disabled={!!falling} onClick={() => setCapL(k)} style={{ borderColor: c, ...(capNow === k ? { background: `color-mix(in srgb, ${c} 24%, var(--card))` } : {}) }}>{name} {n}</button> })}</div>}
-        <button className="machine-b" tabIndex={-1} aria-hidden="true" onClick={turn}><Machine colors={pool.map(colorOf)} out={falling ? colorOf(falling) : null} pair={pairNow} /></button>
-        {pool.length ? <button className="btn primary full" onClick={turn} disabled={!!falling}>{falling ? 'Here it comes' : 'Turn the handle'}</button>
-          : <><p className="center-t">The machine is empty. Ideas without a day fill it up.</p><button className="btn primary full" onClick={() => setUi(u => ({ ...u, view: 'ideas' }))}>Add some ideas</button></>}
-        {!!pool.length && <p className="mute small center-t">{freeDays.length ? `${freeDays.length} day${freeDays.length === 1 ? '' : 's'} of ${playTrip!.name} still ${freeDays.length === 1 ? 'has' : 'have'} nothing planned.` : 'It picks one of your ideas. You choose the day.'}</p>}
-        </>}
       </div>
       <section className="shelf" aria-label="Souvenirs">
         <h2 className="plain">Souvenirs<span className="mute small">{keeps.length ? `${keeps.length} so far` : 'None yet'}</span></h2>
@@ -1165,16 +1144,6 @@ export default function App() {
         <p className={wrong ? 'note-box' : 'mute small'}>{wrong ? `Right now this phone is set up as ${poss(g.names.b)}. This puts it right: what’s ${g.names.b === 'Partner' ? 'theirs' : poss(g.names.b)} comes off, and ${n_ ? `the ${n_} thing${n_ === 1 ? '' : 's'} you added yourself stay${n_ === 1 ? 's' : ''}` : 'you become “You”'}.` : own_ ? 'Everything you already have here stays. If a trip plan is in both, theirs is used.' : `From here on it’s your own app. ${g.names.b} shows up on trip days.`}</p>
         <button className="btn primary full" onClick={applyGift}>{own_ && !wrong ? 'Add it to my app' : 'Set up my app'}</button>
       </> }
-    if (sheet.t === 'cap') { const i = s.items.find(x => x.id === sheet.id); if (!i || i.date) return null
-      const x = freeFor(i), l = L(i.label)
-      return <>
-        <div className="cap-open" style={{ ['--c' as any]: colorOf(i) }}><OpenCapsule c={colorOf(i)} /><span><Keep k={keepFor(i)} id={i.id} size={92} /></span></div>
-        <p className="center-t cap-t">{i.text}</p>
-        {(l || via(i)) && <p className="center-t mute small">{[l?.name, via(i)].filter(Boolean).join('. ')}</p>}
-        {i.note && <p className="small idea-note cap-note">{i.note}</p>}
-        {x ? <><button className="btn primary full" onClick={() => putOn(i, x, 'pm')}>Put on {short(x)}</button><p className="mute small center-t">You have nothing planned that day.</p></> : null}
-        <div className="two"><button className={'btn' + (x ? '' : ' primary')} onClick={() => setSheet({ t: 'place', id: i.id, date: likelyDay(i), slot: 'pm', cap: true })}>{x ? 'Another day' : 'Choose a day'}</button><button className="btn" onClick={() => { setSheet(null); setTimeout(() => turnRef.current(), 450) }}>Turn again</button></div>
-      </> }
     if (sheet.t === 'keep') { const i = itemOf(sheet.id); if (!i || !i.date) return null
       return <><div className="keep-big"><Keep k={keepFor(i)} id={i.id} size={150} /></div><p className="center-t">From <b>{i.text}</b>, {long(i.date)}</p>
         <button className="btn primary full" onClick={() => { setSheet(null); goDay(i.date!) }}>Go to that day</button></> }
@@ -1358,7 +1327,7 @@ export default function App() {
   }
   const titles: Record<string, string> = {
     add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
-    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed?.of ? 'Change just this day' : s.items.some(i => i.id === ed?.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', cap: 'You got a capsule', prize: 'You won a prize', wins: 'Closet', gift: `A copy for ${who(them)}`, take: 'Your own copy', whose: sheet?.t === 'whose' && !sheet.here && IOS ? 'Whose iPhone is this?' : 'Whose phone is this?', buds: 'Your buddies', keep: (() => { const i = sheet?.t === 'keep' ? itemOf(sheet.id) : null; return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed?.of ? 'Change just this day' : s.items.some(i => i.id === ed?.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', prize: 'You won a prize', wins: 'Closet', gift: `A copy for ${who(them)}`, take: 'Your own copy', whose: sheet?.t === 'whose' && !sheet.here && IOS ? 'Whose iPhone is this?' : 'Whose phone is this?', buds: 'Your buddies', keep: (() => { const i = sheet?.t === 'keep' ? itemOf(sheet.id) : null; return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
   }
 
   const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']]) as [View, string][]
