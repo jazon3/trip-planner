@@ -5,7 +5,7 @@ Live at **https://jazon3.github.io/trip-planner/**.
 
 - **Day:** morning, afternoon and evening plans; tap the circle to stamp something done; an Up next card with directions on today.
 - **Calendar:** any month, with trips shaded and coloured dots for what's planned.
-- **Ideas:** everything not on a day yet, with search and a filter by label; open one to read its notes and put it on any date.
+- **Ideas:** everything not on a day yet, with search and a filter by label; open one to read its notes and put it on any date. Each idea gets a small sticker from its name, can start with notes and a checklist, and goes on a day with one Plan button. Every part of a day has its own add button.
 - **Scenes, buddies and souvenirs:** each day opens with a drawing of where you are under a sky that follows the clock. Two animals you choose live in it and react to the day, finished days are postmarked, and each finished plan puts a matching souvenir on a shelf in Play.
 - **Plans that are also to-dos:** any plan can have a checklist, repeat (on set days, or some days after it was last done), reminders, a priority and tags. Reminders show while the app is open; a web app can't ring a closed phone, so each can be added to the phone's calendar, which can.
 - **Seasons:** a painted background for each month, ten more for holidays, and a different little stamp for every day of the year. Lunar festivals follow Hong Kong Observatory dates up to 2050. The paintings for the next two months are saved for offline use, apart from the app, so updates stay small. The day's scene and the buddies' train cabin change with the date too.

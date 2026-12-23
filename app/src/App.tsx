@@ -1,6 +1,10 @@
 import './seasonal/integration/Planner.css'
 import './cabin.css'
 import './wallet.css'
+import './ideas.css'
+import { CalendarArt, NotebookArt } from './idea-art'
+import { IdeaSticker, stickerFor } from './idea-stickers'
+import { blankJot, IdeaEntry, IdeaIcon, IdeaSearch, IdeaSlip, SlotPicker, TripStrip, type Jot } from './ideas'
 import { CategoryArt, PocketArt, ReceiptArt } from './money-art'
 import { CategoryChoices, PriceTicket, Receipts, WalletIcon, expenseAmount } from './wallet'
 import { SeasonalBackdrop } from './seasonal/integration/SeasonalBackdrop'
@@ -34,11 +38,11 @@ const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
 type View = 'day' | 'cal' | 'ideas' | 'money' | 'play' | 'journal'
-type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'prize'; id: string; w: 'a' | 'b' } | { t: 'wins' } | { t: 'gift' } | { t: 'take' } | { t: 'whose'; here?: boolean }
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string; direct?: boolean } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'prize'; id: string; w: 'a' | 'b' } | { t: 'wins' } | { t: 'gift' } | { t: 'take' } | { t: 'whose'; here?: boolean }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* Panels opened from another panel go back to it; the rest close. */
-const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'edit' || s?.t === 'place' ? { t: 'detail', id: s.id }
+const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'edit' || (s?.t === 'place' && !s.direct) ? { t: 'detail', id: s.id }
   : s?.t === 'photo' ? { t: 'ticket', id: s.of } : s?.t === 'merge' || s?.t === 'gift' || s?.t === 'take' || (s?.t === 'whose' && s.here) ? { t: 'more' } : null
 const depthOf = (s: Sheet) => !s ? 0 : parentOf(s) ? 2 : 1
 
@@ -182,7 +186,7 @@ export default function App() {
   const [compact, setCompact] = useState(false), [headH, setHeadH] = useState(0), head = useRef<HTMLElement>(null)
   const [canInstall, setCanInstall] = useState(!!window.__bip)
   const tt = useRef<any>(0), strip = useRef<HTMLDivElement>(null), touch = useRef({ x: 0, y: 0 }), fileIn = useRef<HTMLInputElement>(null)
-  const [d, setD] = useState({ idea: '', amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as Cur, newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', bKind: 'Train', bTitle: '', bTime: '', bCode: '', eDate: '', oneOff: false, shared: false })
+  const [d, setD] = useState({ amount: '', title: '', cat: '', paid: 'a' as 'a' | 'b', split: 'equal' as Exp['split'], cur: 'CNY' as Cur, newCat: '', newLabel: '', newLabelColor: 4, jWho: 'a' as 'a' | 'b', bKind: 'Train', bTitle: '', bTime: '', bCode: '', eDate: '', oneOff: false, shared: false })
   const dd = (p: Partial<typeof d>) => setD(o => ({ ...o, ...p }))
   const [ed, setEd] = useState<Item | null>(null)
   const [mg, setMg] = useState<(Backup & { flip: boolean; sure: boolean }) | null>(null), mergeIn = useRef<HTMLInputElement>(null)
@@ -208,7 +212,9 @@ export default function App() {
   }, [])
   useEffect(() => () => { clearTimeout(ft.current); setWon(null) }, [ui.view])
   const [seen, setSeen] = useState(readSeen), [stepText, setStepText] = useState(''), [tagText, setTagText] = useState(''), [al, setAl] = useState<Alert>({ days: 0, at: '09:00' }), [tf, setTf] = useState('')
-  const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
+  const [iq, setIq] = useState(''), [il, setIl] = useState('all')
+  const [jot, setJot] = useState(blankJot), [plan, setPlan] = useState(blankJot)
+  const [showFilters, setShowFilters] = useState(false), [findSaved, setFindSaved] = useState('')
   const [pick, setPick] = useState<{ w: 'a' | 'b'; k: string } | null>(null)
 
   // Tapping Undo in a message isn't a tap outside the open panel. Noted as the tap starts, since the button is gone by the time it ends.
@@ -415,7 +421,10 @@ export default function App() {
   const settle = () => { const id = uid(), lock = (e: Exp): Exp => e.fx ? e : { ...e, fx: per(e.cur), lockedBy: id }; act({ expenses: [...s.expenses.map(lock), lock({ id, date: today, title: 'Settled up', cat: null, amount: Math.round(Math.abs(owe) * 100) / 100, cur: 'USD', paid: owe > 0 ? 'b' : 'a', split: 'other', settle: true })] }, 'Settled up. You’re all square.') }
   const removeExpense = (e: Exp) => act({ expenses: dropExpense(s.expenses, e.id), gone: [...s.gone, e.id] }, 'Expense deleted')
   const putOn = (b: Item, date: string, slot: string) => { setSheet(null); act({ items: [...s.items.filter(x => x.id !== b.id), { ...b, date, slot }] }, `Put on ${short(date)}, ${slotName(slot).toLowerCase()}`) }
-  const place = (b: Item, slot: string) => putOn(b, sel, slot)
+  const openAdd = (slot: string) => {
+    if (toast?.open) setToast(null)
+    setPlan(blankJot); setFindSaved(''); setSheet({ t: 'add', slot })
+  }
   // A day is finished once everything planned on it is done; it gets a postmark, and the trip's page in Calendar collects them.
   const dayDone = (x: string, done = s.done) => { const its = done === s.done ? on(x) : itemsOn(s.items, x, today, done); return its.length > 0 && its.every(i => done[i.id]) }
   const placeOf = (x: string) => L(s.dayLabels[x] || null)?.name || tripOf(x)?.name || 'Day done'
@@ -703,7 +712,9 @@ export default function App() {
 
       {SLOTS.map(([k, label]) => { const its = onDay.filter(i => i.slot === k); return (
         <div key={k} className={'slot slot-' + k}>
-          <h2><SlotArt k={k} /><span>{label}</span><span className="count">{its.length ? `${its.length} planned` : ''}</span>{its.length > 1 && <button className="reorder" onClick={() => setSheet({ t: 'order' })} aria-label={`Reorder ${label.toLowerCase()} plans`}>Reorder</button>}</h2>
+          <h2><SlotArt k={k} /><span>{label}</span><span className="count">{its.length ? `${its.length} planned` : ''}</span>{its.length > 1 && <button className="reorder" onClick={() => setSheet({ t: 'order' })} aria-label={`Reorder ${label.toLowerCase()} plans`}>Reorder</button>}
+            <button className="slot-add" aria-label={`Add to ${label.toLowerCase()}`} onClick={() => openAdd(k)}><IdeaIcon k="plus" /></button>
+          </h2>
           {its.map(it => { const done = !!s.done[it.id], col = (L(it.label) || { color: '#6B7A8F' }).color, twin = onDay.find(o => o !== it && o.text.trim().toLowerCase() === it.text.trim().toLowerCase()); return (
             <div key={it.id} className={'line' + (done ? ' is-done' : '')}>
               <button className="tick" aria-pressed={done} aria-label={done ? `Mark ${it.text} not done` : `Mark ${it.text} done`} onClick={() => toggle(it.id)}>{done ? <Stamp id={it.id} /> : <span className="check" aria-hidden="true" />}</button>
@@ -719,7 +730,7 @@ export default function App() {
           {!its.length && <p className="empty-slot">Nothing planned</p>}
         </div>) })}
 
-      <button className="btn primary full add-day" onClick={() => { dd({ idea: '' }); setSheet({ t: 'add', slot: nxt?.slot || (SLOTS.find(([k]) => !onDay.some(i => i.slot === k)) || SLOTS[0])[0] }) }}>Add to this day</button>
+      <button className="btn primary full add-day" onClick={() => openAdd(nxt?.slot || (SLOTS.find(([k]) => !onDay.some(i => i.slot === k)) || SLOTS[0])[0])}><IdeaIcon k="plus" />Add to this day</button>
 
       {routeOk && <div className="route">
         <h2 className="plain">Walk the day in Google Maps</h2>
@@ -896,12 +907,26 @@ export default function App() {
   const tagChips: [string, string, number][] = ([['!', 'High priority'], ...allTags.map(x => [x, '#' + x])] as [string, string][]).map(([k, n]) => [k, n, s.items.filter(i => openPlan(i) && tagged(i, k)).length] as [string, string, number]).filter(x => x[2]), tfNow = tagChips.some(x => x[0] === tf) ? tf : ''
   const shown = (ilNow === 'all' ? bank : labelled(ilNow)).filter(i => has(i, words) && (!tfNow || tagged(i, tfNow)))
   const onDays = words.length || tfNow ? s.items.filter(i => i.date && has(i, words) && (!tfNow || (tagged(i, tfNow) && openPlan(i)))).map(i => runs(i) ? itemOf(i.id)! : i).sort((a, b) => a.date!.localeCompare(b.date!)) : []
-  const addIdea = () => {
-    const text = inew.trim().slice(0, 200); if (!text) return
-    const low = text.toLowerCase(), named = s.labels.find(l => l.name.trim() && low.includes(l.name.trim().toLowerCase()))
-    const label = ilNow !== 'all' && ilNow ? ilNow : named?.id || null
-    up({ items: [{ id: uid(), text, label, date: null, slot: null, line: '', time: '', note: '', local: '' }, ...s.items] })
-    setInew(''); setIq(''); say(label ? `Saved under ${L(label)!.name}` : 'Saved to your ideas')
+  const suggested = ilNow === 'all' ? s.labels.find(l => l.name.trim() && jot.text.toLowerCase().includes(l.name.trim().toLowerCase()))?.id || null : ilNow || null
+  const saveJot = (d: Jot, label: string | null, slot: string | null) => {
+    const text = d.text.trim()
+    if (!text) return
+    const steps = lines(d.steps)
+    if (steps.length > 100) { say('A checklist can have up to 100 steps.'); return }
+    const item: Item = {
+      id: uid(), text, label, slot, date: slot ? sel : null, line: '', time: '', note: d.note.trim(), local: '',
+      ...(steps.length ? { steps } : {}), ...(d.high ? { pri: 1 } : {})
+    }
+    if (slot) {
+      up({ items: [...s.items, item] })
+      setSheet(null)
+      say(`Added to ${slotName(slot).toLowerCase()}`, { open: item.id })
+    } else {
+      up({ items: [item, ...s.items] })
+      setJot(blankJot); setIq(''); setTf('')
+      if (ilNow !== 'all' && (label || '') !== ilNow) setIl('all')
+      say(label ? `Saved under ${L(label)!.name}` : 'Saved to your ideas', { open: item.id })
+    }
   }
   // Where an idea most likely belongs: the day you're looking at if it's in a trip, or the trip's first day with the same label.
   const likelyDay = (i: Item) => {
@@ -909,29 +934,44 @@ export default function App() {
     for (let x = curTrip.start; x <= curTrip.end; x = addD(x, 1)) if (i.label && s.dayLabels[x] === i.label) return x
     return curTrip.start
   }
-  const ideaCard = (i: Item) => { const l = L(i.label); return (
-    <button key={i.id} className="idea" onClick={() => setSheet({ t: 'detail', id: i.id })}>
-      <span className="grow"><span className="pen">{i.text}</span>
-        {i.date && <span className="small">{short(i.date)}, {slotName(i.slot).toLowerCase()}</span>}
-        {via(i) && <span className="mute small">{via(i)}</span>}
-        {i.note && <span className="mute small idea-note">{i.note}</span>}{meta(i)}</span>
-      {l && <span className="tag" style={{ borderColor: l.color }}>{l.tag}</span>}
-    </button>) }
+  const openPlace = (i: Item, direct = false) => {
+    if (toast?.open) setToast(null)
+    setSheet({ t: 'place', id: i.id, date: likelyDay(i), slot: 'am', direct })
+  }
+  const ideaCard = (i: Item) => (
+    <IdeaSlip key={i.id} item={i} label={L(i.label)} meta={meta(i)}
+      when={i.date ? `${short(i.date)}, ${slotName(i.slot).toLowerCase()}` : undefined}
+      open={() => setSheet({ t: 'detail', id: i.id })} plan={i.date ? undefined : () => openPlace(i, true)} />
+  )
+  const filtered = ilNow !== 'all' || !!tfNow
   const ideasView = (
-    <section className="ideas" aria-label="Ideas">
-      {wide && <h2 className="plain">Ideas</h2>}
-      <form className="inline" onSubmit={e => { e.preventDefault(); addIdea() }}>
-        <label className="vh" htmlFor="newidea">New idea</label><input id="newidea" value={inew} placeholder="Add an idea, no day needed" enterKeyHint="done" autoComplete="off" onChange={e => setInew(e.target.value)} />
-        <button className="btn primary" type="submit">Add</button>
-      </form>
-      {bank.length > 0 || words.length || tagChips.length ? <>
-        <label className="vh" htmlFor="findidea">Search ideas and plans</label><input id="findidea" type="search" value={iq} placeholder="Search names and notes" onChange={e => setIq(e.target.value)} />
-        <div className="chips" role="group" aria-label="Show ideas for">{filters.filter(([k, , n]) => k === 'all' || n).map(([k, name, n]) => { const c = L(k)?.color || 'var(--mute)'; return <button key={k || 'none'} aria-pressed={ilNow === k} onClick={() => setIl(k)} style={{ borderColor: k === 'all' ? 'var(--pri)' : c, ...(ilNow === k ? { background: `color-mix(in srgb, ${k === 'all' ? 'var(--pri)' : c} 24%, var(--card))` } : {}) }}>{name} {n}</button> })}</div>
-        {tagChips.length > 0 && <div className="chips tags-row" role="group" aria-label="Show by tag or priority">{tagChips.map(([k, n, c]) => <button key={k} aria-pressed={tfNow === k} className={k === '!' ? 'hi' : ''} onClick={() => setTf(tfNow === k ? '' : k)}>{k === '!' && <Ic k="flag" />}{n} {c}</button>)}</div>}
-        <div className="idea-list">{shown.map(ideaCard)}</div>
-        {!shown.length && !onDays.length && <p className="mute">{words.length ? `Nothing matches “${iq.trim()}”.` : 'Nothing here.'}</p>}
+    <section className="ideas pp-ideas" aria-label="Ideas">
+      <IdeaEntry draft={jot} change={setJot} labels={s.labels} suggested={suggested} save={l => saveJot(jot, l, null)} />
+      {s.items.length || iq ? <>
+        <div className="jot-shelf">
+          <div className="jot-heading">
+            <h3>Saved ideas <span>{shown.length}</span></h3>
+            {(filtered || iq) && <button className="link" onClick={() => { setIl('all'); setTf(''); setIq('') }}>Clear all</button>}
+          </div>
+          <IdeaSearch value={iq} set={setIq}>
+            {(filters.some(([k, , n]) => k !== 'all' && n) || tagChips.length > 0) &&
+              <button className="jot-toggle" aria-expanded={showFilters} aria-label={filtered ? 'Filters applied' : 'Filters'}
+                data-active={filtered} onClick={() => setShowFilters(!showFilters)}><IdeaIcon k="filter" /></button>}
+          </IdeaSearch>
+          {showFilters && <>
+            {!!bank.length && <div className="chips jot-filters" role="group" aria-label="Show ideas for">
+              {filters.filter(([k, , n]) => k === 'all' || n).map(([k, name, n]) =>
+                <button key={k || 'none'} aria-pressed={ilNow === k} onClick={() => setIl(k)}>{k !== 'all' && <i style={{ background: L(k)?.color || 'var(--mute)' }} />}{name} {n}</button>)}
+            </div>}
+            {tagChips.length > 0 && <div className="chips tags-row" role="group" aria-label="Show by tag or priority">
+              {tagChips.map(([k, n, c]) => <button key={k} aria-pressed={tfNow === k} className={k === '!' ? 'hi' : ''} onClick={() => setTf(tfNow === k ? '' : k)}>{k === '!' && <Ic k="flag" />}{n} {c}</button>)}
+            </div>}
+          </>}
+        </div>
+        {!!shown.length && <div className="idea-list">{shown.map(ideaCard)}</div>}
+        {!shown.length && !onDays.length && <p className="jot-empty">{words.length ? `Nothing matches “${iq.trim()}”.` : filtered ? 'No ideas match these filters.' : 'All your ideas are on the calendar. Open a plan and choose Back to ideas to bring it here.'}</p>}
         {!!onDays.length && <><h3 className="date-h">Already on a day, {onDays.length}</h3><div className="idea-list">{onDays.map(ideaCard)}</div></>}
-      </> : <div className="empty"><p className="pen big">No ideas waiting</p><p>Type one above and decide the day later. {s.items.length ? 'Everything you have is already on a day. To park a plan here, open it and choose Back to ideas.' : 'If your plan is on another device, save a backup there and restore it here from More.'}</p></div>}
+      </> : <div className="jot-empty"><CalendarArt size={78} /><div><b>Your first idea</b><p>Try “Sunset ferry ride” or “Dim sum for two”. When you’re ready, tap Plan to pick a day.</p></div></div>}
     </section>
   )
 
@@ -966,11 +1006,6 @@ export default function App() {
   )
 
   /* ---------- drawers ---------- */
-  const ideaRow = (b: Item, slot: string) => { const l = L(b.label); return (
-    <button key={b.id} className="idea" onClick={() => place(b, slot)}>
-      {l && <span className="tag" style={{ borderColor: l.color }}>{l.tag}</span>}
-      <span className="grow"><span className="pen">{b.text}</span>{via(b) && <span className="mute small">{via(b)}</span>}</span>
-    </button>) }
   const tk = sheet?.t === 'ticket' ? s.bookings.find(b => b.id === sheet.id) : sheet?.t === 'photo' ? s.bookings.find(b => b.id === sheet.of) : undefined
   const det = sheet?.t === 'detail' ? itemOf(sheet.id) : undefined
   const chooseStack = <T extends string>(cur: T, opts: [T, string][], set: (v: T) => void, label: string) => (
@@ -1058,14 +1093,27 @@ export default function App() {
   const nickField = <label className="field nick">Nickname<input value={nick ?? s.names[them]} placeholder="Partner" maxLength={24} autoComplete="off" enterKeyHint="done" onChange={e => saveNick(e.target.value)} onBlur={() => setNick(null)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} /><span className="mute small">Only you see this. On their own phone they’re “You”.</span></label>
   const drawerBody = () => {
     if (!sheet) return null
-    if (sheet.t === 'add') { const match = lid ? bank.filter(b => b.label === lid) : [], rest = lid ? bank.filter(b => b.label !== lid) : bank; return <>
-      {choose(sheet.slot, SLOTS, v => setSheet({ t: 'add', slot: v }), 'When in the day')}
-      <div className="inline"><label className="vh" htmlFor="idea">New plan</label><input id="idea" value={d.idea} placeholder="Type something new" onChange={e => dd({ idea: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget.nextSibling as HTMLButtonElement)?.click() }} />
-        <button className="btn primary" onClick={() => { const t = d.idea.trim(); if (!t) return; const id = uid(); up({ items: [...s.items, { id, text: t.slice(0, 200), label: lid, date: sel, slot: sheet.slot, line: '', time: '', note: '', local: '' }] }); setSheet(null); say(`Added to ${slotName(sheet.slot).toLowerCase()}`, { open: id }) }}>Add</button></div>
-      {!bank.length && <p className="mute small">Ideas you haven't put on a day yet show up here and in the Ideas tab.</p>}
-      {!!match.length && <><h3 className="date-h">{L(lid)?.name} ideas, {match.length}</h3>{match.map(b => ideaRow(b, sheet.slot))}</>}
-      {!!rest.length && <><h3 className="date-h">{lid ? 'Everything else' : 'Your ideas'}, {rest.length}</h3>{rest.map(b => ideaRow(b, sheet.slot))}</>}
-    </> }
+    if (sheet.t === 'add') {
+      const terms = findSaved.toLowerCase().split(/\s+/).filter(Boolean)
+      const results = bank.filter(i => has(i, terms))
+      const match = lid ? results.filter(b => b.label === lid) : []
+      const rest = lid ? results.filter(b => b.label !== lid) : results
+      const ideaRow = (b: Item) => <IdeaSlip key={b.id} item={b} label={b.label === lid ? null : L(b.label)} meta={meta(b)}
+        slot={slotName(sheet.slot)} open={() => putOn(b, sel, sheet.slot)} />
+      return <>
+        <SlotPicker slots={SLOTS} items={onDay} value={sheet.slot} change={slot => setSheet({ ...sheet, slot })} />
+        <IdeaEntry plan draft={plan} change={setPlan} labels={s.labels} suggested={lid} save={l => saveJot(plan, l, sheet.slot)} />
+        {!bank.length ? <div className="jot-empty"><NotebookArt size={62} />Ideas you save for later will show up here.</div> : <>
+          <div className="jot-heading"><h3>From your ideas <span>{results.length}</span></h3>
+            <span className="jot-destination"><IdeaIcon k="plus" size={15} />{slotName(sheet.slot)}</span>
+          </div>
+          <IdeaSearch day value={findSaved} set={setFindSaved} />
+          {!results.length && <p className="mute small">No saved ideas match “{findSaved.trim()}”.</p>}
+          {!!match.length && <><h4 className="jot-group">{L(lid)?.name}</h4>{match.map(ideaRow)}</>}
+          {!!rest.length && <>{!!match.length && <h4 className="jot-group">Everything else</h4>}{rest.map(ideaRow)}</>}
+        </>}
+      </>
+    }
     if (sheet.t === 'label') {
       if (sheet.edit) return <>
         <p className="small">Rename labels, change their colour, or delete ones you don't need. Days and plans using a deleted label just lose it.</p>
@@ -1241,7 +1289,7 @@ export default function App() {
       </div> : <div className="two">
         <button className="btn" onClick={() => openEdit(det)}>Edit</button>
         {det.date ? <button className="btn" onClick={() => { act({ items: s.items.map(x => { if (x.id !== det.id) return x; const y = { ...x, date: null, slot: null }; delete y.rep; return y }) }, 'Moved back to your ideas'); setSheet(null) }}>Back to ideas</button>
-          : <button className="btn" onClick={() => setSheet({ t: 'place', id: det.id, date: likelyDay(det), slot: 'am' })}>Put on a day</button>}
+          : <button className="btn primary" onClick={() => openPlace(det)}>Put on a day</button>}
         <button className="btn" onClick={() => { const cp = { ...det, id: uid() }; up({ items: [...s.items, cp] }); setSheet(null); say('Copy added') }}>Duplicate</button>
         <button className="btn" onClick={() => { act({ items: s.items.filter(x => x.id !== det.id) }, `Deleted ${det.text}`); setSheet(null) }}>Delete</button>
       </div>}
@@ -1254,7 +1302,7 @@ export default function App() {
         <label className="field">Day<input type="date" value={ed.date || ''} onChange={e => setEd({ ...ed, date: e.target.value || null, slot: ed.slot || 'am' })} /></label>
         <label className="field">Travel time<input value={ed.time} placeholder="35 min" onChange={e => setEd({ ...ed, time: e.target.value })} /></label>
       </div>
-      {ed.date ? choose(ed.slot || 'am', SLOTS, v => setEd({ ...ed, slot: v }), 'When in the day') : <p className="mute small">No day set, so it stays in your ideas.</p>}
+      {ed.date ? <SlotPicker slots={SLOTS} value={ed.slot || 'am'} change={slot => setEd({ ...ed, slot })} /> : <p className="mute small">No day set, so it stays in your ideas.</p>}
       {ed.date && !ed.of && <button className="link" onClick={() => setEd({ ...ed, date: null, slot: null })}>Take it off the day</button>}
       {editMore(ed)}
       <label className="field">How to get there<input value={ed.line} placeholder="MTR Island Line to Central" onChange={e => setEd({ ...ed, line: e.target.value })} /></label>
@@ -1320,15 +1368,13 @@ export default function App() {
     if (sheet.t === 'place') { const it = s.items.find(i => i.id === sheet.id); if (!it) return null
       const tr = tripOf(sheet.date) || (curTrip && curTrip.end >= today ? curTrip : null), days: string[] = []
       if (tr) for (let x = tr.start; x <= tr.end && days.length < 32; x = addD(x, 1)) days.push(x)
-      const there = on(sheet.date).filter(i => i.slot === sheet.slot)
       return <>
         {days.length > 0 && days.length < 32 && <><span className="small">{tr!.name}</span>
-          <div className="days-pick" role="group" aria-label={`Days in ${tr!.name}`}>{days.map(x => { const n = on(x).length, l = L(s.dayLabels[x]); return (
+          <TripStrip date={sheet.date} name={tr!.name}>{days.map(x => { const n = on(x).length, l = L(s.dayLabels[x]); return (
             <button key={x} aria-pressed={x === sheet.date} aria-label={`${long(x)}${l ? `, ${l.name}` : ''}, ${n || 'no'} plan${n === 1 ? '' : 's'}`} onClick={() => setSheet({ ...sheet, date: x })}>
-              <span>{WD[pd(x).getDay()]}</span><b>{pd(x).getDate()}</b><i style={{ background: l?.color || 'transparent' }} /><span>{n ? `${n} plan${n === 1 ? '' : 's'}` : 'free'}</span></button>) })}</div></>}
-        <label className="field">{days.length ? 'Or any other date' : 'Date'}<input type="date" value={sheet.date} onChange={e => { if (isDate(e.target.value)) setSheet({ ...sheet, date: e.target.value }) }} /></label>
-        {choose(sheet.slot, SLOTS, v => setSheet({ ...sheet, slot: v }), 'When in the day')}
-        <p className="mute small">{there.length ? `Already there: ${there.map(i => i.text).join(', ')}.` : `Nothing else that ${slotName(sheet.slot).toLowerCase()} yet.`}</p>
+              <span>{WD[pd(x).getDay()]}</span><b>{pd(x).getDate()}</b><i style={{ background: l?.color || 'transparent' }} /><span>{n ? `${n} plan${n === 1 ? '' : 's'}` : 'free'}</span></button>) })}</TripStrip></>}
+        <label className="field">{days.length && days.length < 32 ? 'Or any other date' : 'Date'}<input type="date" value={sheet.date} onChange={e => { if (isDate(e.target.value)) setSheet({ ...sheet, date: e.target.value }) }} /></label>
+        <SlotPicker slots={SLOTS} items={on(sheet.date)} value={sheet.slot} change={slot => setSheet({ ...sheet, slot })} />
         <button className="btn primary full" onClick={() => putOn(it, sheet.date, sheet.slot)}>Put on {short(sheet.date)}, {slotName(sheet.slot).toLowerCase()}</button>
       </> }
     if (sheet.t === 'order') return <>
@@ -1383,6 +1429,7 @@ export default function App() {
   const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']]) as [View, string][]
   const view = ui.view === 'cal' && wide ? 'day' : ui.view
   const stampy = view === 'day' || view === 'cal' || wide // the open sky with the day's stamp is on Day and Calendar; other tabs start higher
+  const plannerSheet = sheet?.t === 'add' || sheet?.t === 'place' || sheet?.t === 'detail' || sheet?.t === 'edit'
   const main = view === 'day' ? dayView : view === 'cal' ? calView : view === 'ideas' ? ideasView : view === 'money' ? moneyView : view === 'play' ? playView : journalView
 
   return (
@@ -1400,10 +1447,18 @@ export default function App() {
 
       <Drawer open={!!sheet} onOpenChange={o => { if (!o) setSheet(null) }} shouldScaleBackground={false}>
         <DrawerContent className={'drawer' + (sheet?.t === 'photo' ? ' full' : '')} onPointerDownOutside={e => { if (onToast.current) e.preventDefault() }}>
-          <div className={'drawer-in' + (sheet?.t === 'expense' || sheet?.t === 'exp' ? ' pp-receipt' : '')} key={sheet?.t === 'wins' ? 'closet' : sheet?.t === 'expense' || sheet?.t === 'exp' ? sheet.t : 'drawer'}>
+          <div className={'drawer-in' + (sheet?.t === 'expense' || sheet?.t === 'exp' ? ' pp-receipt' : plannerSheet ? ' pp-planning' : '')} key={plannerSheet ? sheet.t : sheet?.t === 'wins' ? 'closet' : sheet?.t === 'expense' || sheet?.t === 'exp' ? sheet.t : 'drawer'}>
             {sheet?.t === 'expense' || sheet?.t === 'exp' ? <div className="pp-drawer-head">
               <DrawerTitle className="drawer-t">{titles[sheet.t]}</DrawerTitle>
               <button aria-label="Close expense" onClick={() => setSheet(null)}><WalletIcon k="close" /></button>
+            </div> : plannerSheet ? <div className="jot-head">
+              {sheet.t === 'add' ? <CalendarArt size={84} /> : <IdeaSticker kind={stickerFor(sheet.t === 'edit' ? ed?.text || '' : titles[sheet.t])} size={50} />}
+              <div className="grow">
+                {sheet.t === 'add' && <p>{lab?.name || selTrip?.name || 'Day planner'}</p>}
+                {sheet.t === 'place' && <p>Put on a day</p>}
+                <DrawerTitle className="drawer-t">{titles[sheet.t]}</DrawerTitle>
+              </div>
+              <button aria-label="Close" onClick={() => setSheet(null)}><IdeaIcon k="close" /></button>
             </div> : <DrawerTitle className="drawer-t">{sheet ? titles[sheet.t] : ''}</DrawerTitle>}
             <DrawerDescription className="vh">Make your choice, then close this panel.</DrawerDescription>
             {drawerBody()}

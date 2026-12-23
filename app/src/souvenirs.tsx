@@ -47,7 +47,8 @@ const MATCH: [RegExp, string][] = [
 ]
 const ANY = ['postcard', 'lantern', 'star', 'postcard'], TINTS = ['#6495c8', '#a38fd2', '#d9776a', '#86b58f', '#e3a860', '#5f9ea6']
 const hash = (id: string) => [...id].reduce((h, x) => (h * 31 + x.charCodeAt(0)) >>> 0, 7)
-export const keepFor = (i: { id: string; text: string }) => { const t = i.text.toLowerCase(); return MATCH.find(([re]) => re.test(t))?.[1] || ANY[hash(i.id) % ANY.length] }
+export const matchKeep = (text: string) => MATCH.find(([re]) => re.test(text.toLowerCase()))?.[1]
+export const keepFor = (i: { id: string; text: string }) => { const t = i.text.toLowerCase(); return matchKeep(t) || ANY[hash(i.id) % ANY.length] }
 export const tintOf = (id: string) => TINTS[hash(id) % TINTS.length]
 export const keepName = (k: string) => KEEPS[k][0]
 export const Keep = ({ k, id, size = 48 }: { k: string; id: string; size?: number }) => <svg className="keep" viewBox="0 0 48 48" width={size} height={size} aria-hidden="true"><Parts p={KEEPS[k][1]} tint={tintOf(id)} /></svg>
