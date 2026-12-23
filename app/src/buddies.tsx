@@ -47,13 +47,15 @@ export function BuddyG({ kind, mood = 'idle', scarf, headOnly, wear }: { kind: B
     </g>
   )
 }
-export const SCARF = { a: '#4a86c5', b: '#c9709a' }
+/* A scarf colour goes with the person, so it's the same on both phones: a copy written from the other side has them the other way round. */
+export const scarves = { swap: false }
+export const scarfOf = (w: 'a' | 'b') => (w === 'a') !== scarves.swap ? '#4a86c5' : '#c9709a'
 export const Buddy = ({ kind, mood, who, size = 64, head, wear }: { kind: BuddyKind; mood?: Mood; who: 'a' | 'b'; size?: number; head?: boolean; wear?: string[] }) =>
-  <svg className="buddy" viewBox={head ? '4 -8 52 52' : '0 -10 64 77'} width={size} height={head ? size : size * 77 / 64} aria-hidden="true"><BuddyG kind={kind} mood={mood} scarf={SCARF[who]} headOnly={head} wear={wear} /></svg>
+  <svg className="buddy" viewBox={head ? '4 -8 52 52' : '0 -10 64 77'} width={size} height={head ? size : size * 77 / 64} aria-hidden="true"><BuddyG kind={kind} mood={mood} scarf={scarfOf(who)} headOnly={head} wear={wear} /></svg>
 
 /* Where the pair sit in each scene (see art.tsx for the 400 x 130 stage). */
 export type Pair = { a: BuddyKind; b: BuddyKind; ma: Mood; mb: Mood; wa?: string[]; wb?: string[]; only?: 'a' | 'b' }  // only: the other one isn't here today
-const Two = ({ p, x, y, s = .62, gap = 36, head }: { p: Pair; x: number; y: number; s?: number; gap?: number; head?: boolean }) => <>{(p.only ? [p.only] : ['a', 'b'] as const).map((w, i) => <g key={w} transform={`translate(${x + (p.only ? 0 : i ? gap / 2 : -gap / 2) - 30 * s} ${y - (head ? 42 : 66) * s}) scale(${s})`}><BuddyG kind={p[w]} mood={w === 'a' ? p.ma : p.mb} scarf={SCARF[w]} headOnly={head} wear={w === 'a' ? p.wa : p.wb} /></g>)}</>
+const Two = ({ p, x, y, s = .62, gap = 36, head }: { p: Pair; x: number; y: number; s?: number; gap?: number; head?: boolean }) => <>{(p.only ? [p.only] : ['a', 'b'] as const).map((w, i) => <g key={w} transform={`translate(${x + (p.only ? 0 : i ? gap / 2 : -gap / 2) - 30 * s} ${y - (head ? 42 : 66) * s}) scale(${s})`}><BuddyG kind={p[w]} mood={w === 'a' ? p.ma : p.mb} scarf={scarfOf(w)} headOnly={head} wear={w === 'a' ? p.wa : p.wb} /></g>)}</>
 const Afloat = ({ x, children }: { x: number; children: ReactNode }) => <g className="drift"><g className="bob"><g transform={`translate(${x} -31) scale(1.25)`}>{children}</g></g></g>
 const H = 'var(--boat)', C = 'var(--sail)'
 export function Ride({ kind, p }: { kind: string; p: Pair }) {

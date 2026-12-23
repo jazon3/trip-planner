@@ -585,3 +585,8 @@ input[type=date] { min-width: 0; width: 100%; }
 .gift-top { display: flex; align-items: center; gap: 14px; padding: 16px 14px 10px; border-radius: 18px; background: var(--hl-soft); } .gift-top p { flex: 1; font-weight: 500; }
 .gift-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; list-style: disc; }
 .trip-edit .switch { margin-top: 10px; background: var(--card); }
+
+/* Whose phone is this? */
+.whose { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 20px 8px 12px; border: 2px solid var(--line); border-radius: 18px; background: var(--card); color: inherit; text-align: center; overflow-wrap: anywhere; }
+.whose .pen { margin-top: 6px; } .whose[aria-pressed=true] { border-color: var(--pri); background: var(--hl-soft); }
+.welcome { display: grid; gap: 10px; margin-top: 12px; padding: 14px; border-radius: 18px; background: var(--hl-soft); } .welcome h2 { margin: 0; } .welcome-f { gap: 10px; }

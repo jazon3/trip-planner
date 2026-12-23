@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type React from 'react'
 import { Scene, Postmark, SlotArt, KindArt, sceneFor, skyAt } from './art'
-import { Buddy, BUDDIES, type BuddyKind, type Mood } from './buddies'
+import { Buddy, scarves, BUDDIES, type BuddyKind, type Mood } from './buddies'
 import { Machine } from './capsule'
 import { SPIN, dayPoints, pointsIn, drawPrize, WEARS, SLOTS_W, wearOf, WearArt, ALL, RARE, RARE_COL, Coin, type Slot } from './prizes'
 import { runs, nextRun, copyOn, itemsOn, afterDone, rekey, ruleText, alertText, clock, reminders, calendarFile, tidyTag, extras } from './tasks'
 import { Keep, keepFor, keepName, tintOf } from './souvenirs'
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
-import { bothOn, sharedPart, partnerCopy, takeIn, type Data, type Item, type Exp, type Entry, type Repeat, type Purse, type Step, type Alert, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
+import { bothOn, sharedPart, partnerCopy, takeIn, onlyMine, switchSide, sideOf, type Data, type Item, type Exp, type Entry, type Repeat, type Purse, type Step, type Alert, type Trip, type Cur, load, save, uid, iso, pd, addD, isDate, tagOf, PAL, putPhoto, getPhoto, compress, makeBackup, parseBackup, storePhotos, type Backup, phoneId, merge, sameSide, dropExpense, fresh, allPhotoKeys, delPhoto, slotColor, freeSlot, rateOf, type Draft, loadDrafts, saveDrafts } from './store'
 
 /* ---------- words and numbers ---------- */
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -25,12 +25,12 @@ const slotName = (k: string | null) => (SLOTS.find(x => x[0] === k) || SLOTS[0])
 const MAINLAND = ['sz', 'gz'], CITY = ['hk', 'sz', 'gz']
 
 type View = 'day' | 'cal' | 'ideas' | 'money' | 'play' | 'journal'
-type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string; cap?: boolean } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'cap'; id: string } | { t: 'prize'; id: string; w: 'a' | 'b' } | { t: 'wins' } | { t: 'gift' } | { t: 'take' }
+type Sheet = null | { t: 'add'; slot: string } | { t: 'label'; edit?: boolean } | { t: 'expense' } | { t: 'cats'; back?: boolean } | { t: 'journal' } | { t: 'booking' } | { t: 'ticket'; id: string } | { t: 'photo'; id: string; of: string } | { t: 'order' } | { t: 'merge' } | { t: 'place'; id: string; date: string; slot: string; cap?: boolean } | { t: 'recap'; m: string; w: 'a' | 'b' } | { t: 'exp'; id: string } | { t: 'buds' } | { t: 'keep'; id: string } | { t: 'cap'; id: string } | { t: 'prize'; id: string; w: 'a' | 'b' } | { t: 'wins' } | { t: 'gift' } | { t: 'take' } | { t: 'whose'; here?: boolean }
   | { t: 'detail'; id: string } | { t: 'edit'; id: string } | { t: 'more' } | { t: 'copy'; text: string } | { t: 'budget' }
 
 /* Panels opened from another panel go back to it; the rest close. */
 const parentOf = (s: Sheet): Sheet => s?.t === 'cats' && s.back ? { t: 'expense' } : s?.t === 'label' && s.edit ? { t: 'label' } : s?.t === 'place' && s.cap ? { t: 'cap', id: s.id } : s?.t === 'edit' || s?.t === 'place' ? { t: 'detail', id: s.id }
-  : s?.t === 'photo' ? { t: 'ticket', id: s.of } : s?.t === 'merge' || s?.t === 'gift' || s?.t === 'take' ? { t: 'more' } : null
+  : s?.t === 'photo' ? { t: 'ticket', id: s.of } : s?.t === 'merge' || s?.t === 'gift' || s?.t === 'take' || (s?.t === 'whose' && s.here) ? { t: 'more' } : null
 const depthOf = (s: Sheet) => !s ? 0 : parentOf(s) ? 2 : 1
 
 /* ---------- small pieces ---------- */
@@ -107,6 +107,8 @@ const IC: Record<string, string> = {
 const Ic = ({ k, size = 14 }: { k: string; size?: number }) => <svg className={'ic ic-' + k} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={IC[k]} /></svg>
 const CONF: [number, string, number][] = [[6, '#f4c767', 0], [14, '#e79a9f', .15], [22, '#6495c8', .05], [31, '#86b58f', .22], [40, '#a38fd2', .1], [49, '#f4c767', .28], [57, '#e79a9f', .02], [66, '#6495c8', .18], [74, '#a38fd2', .08], [82, '#86b58f', .25], [90, '#f4c767', .12], [96, '#e79a9f', .2]]
 const MIX = ['#a38fd2', '#f4c767', '#6495c8', '#e79a9f', '#86b58f', '#a38fd2', '#e3a860', '#6495c8', '#e79a9f', '#a38fd2', '#5f9ea6', '#f4c767', '#e79a9f', '#6495c8', '#a38fd2']
+/* On an iPhone the Home Screen app and Safari keep separate data, and Safari may clear a site it hasn't seen for a week. */
+const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), INSTALLED = (navigator as any).standalone === true || matchMedia('(display-mode: standalone)').matches, WELCOMED = 'planner-welcomed'
 const PRI = ['', 'High', 'Medium', 'Low'], SEEN = 'planner-seen-alerts'
 const readSeen = (): Record<string, string> => { try { const o = JSON.parse(localStorage.getItem(SEEN) || '{}'), old = addD(iso(new Date()), -45); return Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'string' && v > old)) as Record<string, string> } catch { return {} } }
 const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches }
@@ -192,7 +194,7 @@ export default function App() {
   }, [])
   const [cheer, setCheer] = useState(false), ct = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), [allKeeps, setAllKeeps] = useState(false)
   const hop = () => { clearTimeout(ct.current); setCheer(true); ct.current = setTimeout(() => setCheer(false), 2400) }
-  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), [won, setWon] = useState<string | null>(null), [pmode, setPmode] = useState<'ideas' | 'prizes' | null>(null), [dressing, setDressing] = useState<'a' | 'b' | null>(null), [rack, setRack] = useState<Slot>('top'), [turner, setTurner] = useState<'a' | 'b' | null>(null), [callMe, setCallMe] = useState<string | null>(null), [gift, setGift] = useState<Backup | null>(null), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), [won, setWon] = useState<string | null>(null), [pmode, setPmode] = useState<'ideas' | 'prizes' | null>(null), [dressing, setDressing] = useState<'a' | 'b' | null>(null), [rack, setRack] = useState<Slot>('top'), [turner, setTurner] = useState<'a' | 'b' | null>(null), [callMe, setCallMe] = useState<string | null>(null), [gift, setGift] = useState<Backup | null>(null), [side, setSide] = useState<'same' | 'other' | null>(null), [strays, setStrays] = useState<'theirs' | 'mine'>('theirs'), [welcome, setWelcome] = useState(() => { try { return !localStorage.getItem(WELCOMED) } catch { return false } }), [mate, setMate] = useState<string | null>(null), giftIn = useRef<HTMLInputElement>(null), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => { clearTimeout(ft.current); setFalling(null); setWon(null) }, [ui.view])
   const [seen, setSeen] = useState(readSeen), [stepText, setStepText] = useState(''), [tagText, setTagText] = useState(''), [al, setAl] = useState<Alert>({ days: 0, at: '09:00' }), [tf, setTf] = useState('')
   const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
@@ -313,7 +315,8 @@ export default function App() {
   const total = spend.reduce((n, e) => n + toU(e), 0)
   const oweOf = (list: Exp[]) => list.reduce((n, e) => { const x = share(e), other = e.paid === 'a' ? 'b' : 'a'; return n + (e.paid === 'a' ? x[other] : -x[other]) }, 0)
   const owe = oweOf(s.expenses)
-  const nA = s.names.a.trim() || 'You', nB = s.names.b.trim() || 'Her'
+  const nA = s.names.a.trim() || 'You', nB = s.names.b.trim() || 'Partner'
+  scarves.swap = !!s.mirror
   const isYou = (n: string) => n.toLowerCase() === 'you'
   const who = (k: 'a' | 'b') => k === 'a' ? nA : nB
   const owes = (n: string) => isYou(n) ? 'owe' : 'owes', poss = (n: string) => isYou(n) ? 'Your' : n + "'s", obj = (n: string) => isYou(n) ? 'you' : n
@@ -509,28 +512,40 @@ export default function App() {
   // Their own copy of the app: a file with the trips you share, their buddy, points and outfits. Nothing about your own days.
   const saveGift = async () => {
     say('Getting it ready…'); const name = who(them).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'them'
-    await deliver(new File([await makeBackup(partnerCopy(s, me, callMe ?? (isYou(who(me)) ? '' : who(me))), true)], `planner-for-${name}-${today}.json`, { type: 'application/json' }), 'Planner copy', 'Sent. They open it with Restore backup.', 'Saved to your downloads. Send it to them in any chat.')
+    await deliver(new File([await makeBackup(partnerCopy(s, me, callMe ?? (isYou(who(me)) ? '' : who(me))), onlyMine(s, me))], `planner-for-${name}-${today}.json`, { type: 'application/json' }), 'Planner copy', 'Sent. They open it with Restore backup.', 'Saved to your downloads. Send it to them in any chat.')
   }
   const applyGift = async () => {
-    if (!gift) return; const { data } = takeIn(s, gift.data), failed = await storePhotos(gift.photos, Object.keys(gift.photos))
-    setSheet(null); act(data, failed ? `Added, but ${failed} photo${failed > 1 ? 's' : ''} didn’t fit` : 'All set. This app is yours now.'); setGift(null)
+    if (!gift) return; const { data } = takeIn(s, gift.data, gift.left), failed = await storePhotos(gift.photos, Object.keys(gift.photos))
+    setSheet(null); doneWelcome(); act(data, failed ? `Added, but ${failed} photo${failed > 1 ? 's' : ''} didn’t fit` : 'All set. This app is yours now.'); setGift(null)
   }
   const restore = async (f: File) => {
     const b = parseBackup(await f.text())
     if (!b) { say('That file isn’t a planner backup'); return }
     if (b.gift) { if (b.from === phoneId()) say(`That one is for ${poss(nB)} phone, not this one`); else { setGift(b); setSheet({ t: 'take' }) } return }
-    const { data } = b, other = b.from && b.from !== phoneId() ? ' This file came from another phone: to add its entries to yours instead, press Cancel and use “Add a file from another phone”.' : ''
-    if (!confirm(`Replace everything in the app with this backup (${data.items.length} ideas, ${data.expenses.length} expenses, ${data.journal.length} journal entries)? You can undo this.${other}`)) return
+    if (b.from && b.from !== phoneId()) { setGift(b); setSide(null); setCallMe(null); setSheet({ t: 'whose' }); return } // it was someone's own app: ask whose this one is before calling anybody "You"
+    const { data } = b
+    if (!confirm(`Replace everything in the app with this backup (${data.items.length} ideas, ${data.expenses.length} expenses, ${data.journal.length} journal entries)? You can undo this.`)) return
     const failed = await storePhotos(b.photos, Object.keys(b.photos))
     setSheet(null); act(data, failed ? `Backup restored, but ${failed} photo${failed > 1 ? 's' : ''} didn’t fit` : 'Backup restored')
   }
+  // Set this phone up as one person's or the other's, from a backup of the other phone or on the spot.
+  const saveSide = async (here: boolean) => {
+    const name = callMe ?? ''
+    if (here) act(switchSide(s, name || (isYou(who(me)) ? '' : who(me)), strays === 'mine'), `This is ${poss(who(them))} app now`)
+    else if (gift) {
+      const f = gift.data, m = sideOf(f), my = f.names[m].trim(), data = side === 'same' ? f : takeIn(s, partnerCopy(f, m, name || (isYou(my) ? '' : my)), onlyMine(f, m)).data
+      const failed = await storePhotos(gift.photos, [...data.journal, ...data.bookings].flatMap(x => x.photos)); act(data, failed ? `Done, but ${failed} photo${failed > 1 ? 's' : ''} didn’t fit` : side === 'same' ? 'Everything is here' : 'All set. This app is yours now.'); setGift(null)
+    }
+    setSheet(null); doneWelcome()
+  }
+  const doneWelcome = () => { setWelcome(false); try { localStorage.setItem(WELCOMED, '1') } catch { /* it asks again next time */ } }
   const openMerge = async (f: File) => {
     const b = parseBackup(await f.text())
     if (!b) { say('That file isn’t from this app'); return }
     if (b.gift) { if (b.from === phoneId()) say(`That one is for ${poss(nB)} phone, not this one`); else { setGift(b); setSheet({ t: 'take' }) } return }
     const same = sameSide(s, b.data), a = b.data.names.a.trim().toLowerCase()
-    const flip = same !== null ? !same : b.from === phoneId() ? false : readSides()[b.from] ?? !(a !== 'you' && a === nA.toLowerCase())
-    setMg({ ...b, flip, sure: same !== null }); setSheet({ t: 'merge' })
+    const flip = s.mirror || b.data.mirror ? !!s.mirror !== !!b.data.mirror : same !== null ? !same : b.from === phoneId() ? false : readSides()[b.from] ?? !(a !== 'you' && a === nA.toLowerCase())
+    setMg({ ...b, flip, sure: same !== null || !!s.mirror !== !!b.data.mirror }); setSheet({ t: 'merge' })
   }
   const applyMerge = async () => {
     if (!mg) return
@@ -634,6 +649,12 @@ export default function App() {
         </button>
         <span className="mute">{onDay.length ? `${onDay.filter(i => s.done[i.id]).length} of ${onDay.length} done` : 'Nothing planned yet'}</span>
       </div>
+
+      {welcome && !s.items.length && !s.expenses.length && !s.trips.length && !s.journal.length && <section className="welcome" aria-label="Set up this phone"><h2 className="plain">Set up this phone</h2>
+        {IOS && !INSTALLED && <p className="note-box">On iPhone, first tap Share, then <b>Add to Home Screen</b>, and open the app from there. It keeps its own data, separate from Safari, so set it up in that one.</p>}
+        {mate === null ? <><button className="btn primary full" onClick={() => giftIn.current?.click()}>Someone sent me a file</button><button className="btn full" onClick={() => setMate('')}>Start my own</button></>
+          : <form className="grow welcome-f" onSubmit={e => { e.preventDefault(); up({ names: { a: 'You', b: mate.trim().slice(0, 30) || 'Partner' } }); doneWelcome(); say('Ready when you are') }}><label className="field">Who do you go on trips with? (optional)<input value={mate} placeholder="Their name" maxLength={30} autoComplete="off" onChange={e => setMate(e.target.value)} /></label><button className="btn primary full" type="submit">Done</button></form>}
+        <input ref={giftIn} type="file" className="vh" tabIndex={-1} aria-label="Open a file" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) restore(f) }} /></section>}
 
       {sel === today && due.length > 0 && <section className="due" aria-label="Reminders"><h2 className="plain"><Ic k="bell" size={18} />Reminders</h2>
         {due.map(x => <div key={x.key} className="due-row"><button className="line-main" onClick={() => setSheet({ t: 'detail', id: x.item.id })}><span className="pen">{x.item.text}</span><span className="small">{dueText(x.item)[0].toUpperCase() + dueText(x.item).slice(1)}, {slotName(x.item.slot).toLowerCase()}</span></button><button className="btn small-b" aria-label={`Got it: ${x.item.text}`} onClick={() => gotIt([x.key], [x.item.date!])}>Got it</button></div>)}</section>}
@@ -793,8 +814,8 @@ export default function App() {
       <div className="settings">
         <h2 className="plain">Names and exchange rates</h2>
         <div className="two">
-          <label>Your name<input value={s.names.a} onChange={e => up({ names: { ...s.names, a: e.target.value } })} /></label>
-          <label>Her name<input value={s.names.b} onChange={e => up({ names: { ...s.names, b: e.target.value } })} /></label>
+          <label>{me === 'a' ? 'Your name' : 'Their name'}<input value={s.names.a} onChange={e => up({ names: { ...s.names, a: e.target.value } })} /></label>
+          <label>{me === 'b' ? 'Your name' : 'Their name'}<input value={s.names.b} onChange={e => up({ names: { ...s.names, b: e.target.value } })} /></label>
           <label>RMB for 1 US dollar<input inputMode="decimal" value={s.rateStr} onChange={e => { const n = parseFloat(e.target.value); up({ rateStr: e.target.value, rate: n > 0 ? n : s.rate }) }} /></label>
           <label>HK dollars for 1 US dollar<input inputMode="decimal" value={s.hkdStr} onChange={e => { const n = parseFloat(e.target.value); up({ hkdStr: e.target.value, hkd: n > 0 ? n : s.hkd }) }} /></label>
           <label>Macau patacas for 1 US dollar<input inputMode="decimal" value={s.mopStr} onChange={e => { const n = parseFloat(e.target.value); up({ mopStr: e.target.value, mop: n > 0 ? n : s.mop }) }} /></label>
@@ -1106,6 +1127,19 @@ export default function App() {
         <p className="mute small">Purple border is rare, gold is super rare. {owned.size} of {ALL.length} found, counting every color.</p>
         <button className="btn full" onClick={() => setSheet(null)}>Done</button>
       </> }
+    if (sheet.t === 'whose') { const here_ = !!sheet.here, f = here_ ? s : gift?.data; if (!f) return null
+      const m = sideOf(f), o = m === 'a' ? 'b' : 'a', nameOf = (w: 'a' | 'b') => f.names[w].trim() || 'Partner', maker = isYou(nameOf(m)), out = onlyMine(f, m).length, pick_ = here_ ? side || 'same' : side
+      const card = (k: 'same' | 'other', w: 'a' | 'b', title: string, sub_: string) => <button key={k} className="whose" aria-pressed={pick_ === k} onClick={() => setSide(k)}><Buddy kind={f.buds[w] as BuddyKind} who={w} size={74} wear={f.purse[w].wear} mood={pick_ === k ? 'dance' : 'idle'} /><span className="pen">{title}</span><span className="mute small">{sub_}</span></button>
+      return <>
+        <p className="small">{here_ ? 'The person this app belongs to is “You”, with their own days, points and outfits.' : 'This backup is from another phone or computer. The app needs to know who’s holding this one, so “You” means the right person.'}</p>
+        <div className="two whose-two">{card('same', m, here_ ? maker ? 'Mine, as it is now' : nameOf(m) : maker ? 'Same person' : nameOf(m), here_ ? 'It’s set up for this buddy' : 'My other phone or computer')}{card('other', o, nameOf(o), here_ ? 'Switch it to them' : `This is ${poss(nameOf(o))} phone`)}</div>
+        {pick_ === 'other' && <><label className="field">{maker ? 'What should this app call the other person?' : 'The other person'}<input value={callMe ?? (maker ? '' : nameOf(m))} placeholder="Their name" maxLength={30} onChange={e => setCallMe(e.target.value)} /></label>
+          {here_ && out > 0 && <><span className="small">{out} thing{out === 1 ? '' : 's'} here {out === 1 ? 'isn’t' : 'aren’t'} part of a trip you share. Who added {out === 1 ? 'it' : 'them'}?</span>{chooseStack(strays, [['theirs', 'The other person. Take them off this phone'], ['mine', `${nameOf(o)}. Keep them here`]], v => setStrays(v), 'Who added them')}</>}
+          <p className="mute small">{here_ ? `${nameOf(o)} becomes “You”, with their own buddy, points and outfits. You can undo this.` : `${nameOf(o)} becomes “You”, with the trips you share and their own buddy, points and outfits. The other person’s own days are left out, and anything ${nameOf(o)} added here stays.`}</p></>}
+        {pick_ === 'same' && !here_ && <p className="mute small">Everything comes over as it was{s.items.length + s.expenses.length > 0 ? ', replacing what’s on this one. You can undo this. To add its spending to yours instead, use “Add a file from another phone”' : ''}.</p>}
+        {(pick_ === 'other' || (pick_ === 'same' && !here_)) && <button className="btn primary full" onClick={() => saveSide(here_)}>{pick_ === 'same' ? 'Put everything here' : `Make this ${poss(nameOf(o))} app`}</button>}
+        {here_ && pick_ === 'same' && <button className="btn full" onClick={() => setSheet(null)}>It’s right, leave it</button>}
+      </> }
     if (sheet.t === 'gift') { const p = partnerCopy(s, me, ''), left = s.items.length - p.items.length, n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`
       return <>
         <div className="gift-top"><Buddy kind={kindOf(them)} who={them} size={92} wear={s.purse[them].wear} mood="dance" /><p>A file that starts {who(them)} off with their own app, without starting from zero.</p></div>
@@ -1115,11 +1149,11 @@ export default function App() {
         <button className="btn primary full" onClick={saveGift}>Save the file</button>
         <p className="small">Then send it to them. On their phone: open the app, tap ⋯, <b>Restore backup</b>, and pick the file.</p>
       </> }
-    if (sheet.t === 'take' && gift) { const g = gift.data, own_ = takeIn(s, g).own
+    if (sheet.t === 'take' && gift) { const g = gift.data, { own: own_, wrong, kept: n_ } = takeIn(s, g, gift.left)
       return <>
         <div className="gift-top"><Buddy kind={g.buds.a as BuddyKind} who="a" size={92} wear={g.purse.a.wear} mood="dance" /><p>{g.names.b} made this for you. It has {list(g.trips.map(t => t.name)) || 'your shared plans'}, your buddy, {pointsIn(g.purse.a)} points and {g.purse.a.prizes.length} outfit{g.purse.a.prizes.length === 1 ? '' : 's'}.</p></div>
-        <p className="mute small">{own_ ? 'Everything you already have here stays. If a trip plan is in both, theirs is used.' : `From here on it’s your own app. ${g.names.b} shows up on trip days.`}</p>
-        <button className="btn primary full" onClick={applyGift}>{own_ ? 'Add it to my app' : 'Set up my app'}</button>
+        <p className={wrong ? 'note-box' : 'mute small'}>{wrong ? `Right now this phone is set up as ${poss(g.names.b)}. This puts it right: what’s ${g.names.b === 'Partner' ? 'theirs' : poss(g.names.b)} comes off, and ${n_ ? `the ${n_} thing${n_ === 1 ? '' : 's'} you added yourself stay${n_ === 1 ? 's' : ''}` : 'you become “You”'}.` : own_ ? 'Everything you already have here stays. If a trip plan is in both, theirs is used.' : `From here on it’s your own app. ${g.names.b} shows up on trip days.`}</p>
+        <button className="btn primary full" onClick={applyGift}>{own_ && !wrong ? 'Add it to my app' : 'Set up my app'}</button>
       </> }
     if (sheet.t === 'cap') { const i = s.items.find(x => x.id === sheet.id); if (!i || i.date) return null
       const x = freeFor(i), l = L(i.label)
@@ -1203,13 +1237,15 @@ export default function App() {
       <button className="btn full bud-more" onClick={() => setSheet({ t: 'buds' })}>{face(me, 30)}{duo && face(them, 30)}{duo ? 'Choose your buddies' : 'Choose your buddy'}</button>
       <div className="more-group">
         <h3 className="date-h">Two phones</h3>
+        <button className="btn full" onClick={() => { setSide(null); setCallMe(null); setStrays('theirs'); setSheet({ t: 'whose', here: true }) }}>{face(me, 28)}Whose phone is this?</button>
         {duo && <button className="btn full" onClick={() => setSheet({ t: 'gift' })}>{s.apart ? `Send ${who(them)} the trip again` : `Give ${who(them)} their own copy`}</button>}
         <p className="small">Once you each have the app, swap files to keep trip spending and points the same on both. Only trips and shared spending are sent, and nothing is counted twice.</p>
         <div className="two"><button className="btn primary" onClick={sendMine}>Send my entries</button><button className="btn" onClick={() => mergeIn.current?.click()}>Add a file from another phone</button></div>
       </div>
       <div className="more-group">
         <h3 className="date-h">Keep your data safe</h3>
-        <p className="small">Everything is saved on this phone only. A backup file holds your plans, money and photos, and moves them to another phone.</p>
+        <p className="small">Everything is saved on this phone only. A backup file holds your plans, money and photos, and moves them to your next phone or your computer.{duo && !s.mirror && ` For ${poss(who(them))} phone, use the copy above instead.`}</p>
+        {IOS && !INSTALLED && <p className="note-box">You’re in Safari. The app on your Home Screen keeps its own separate data, and Safari can clear a site you haven’t opened for a week. Add the app to your Home Screen and use it from there: save a backup here, then restore it there.</p>}
         <div className="two"><button className="btn primary" onClick={backup}>Save backup</button><button className="btn" onClick={() => fileIn.current?.click()}>Restore backup</button></div>
         <input ref={mergeIn} type="file" className="vh" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) openMerge(f) }} />
         <input ref={fileIn} type="file" className="vh" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) restore(f) }} />
@@ -1312,7 +1348,7 @@ export default function App() {
   }
   const titles: Record<string, string> = {
     add: `Add to ${long(sel)}`, label: sheet?.t === 'label' && sheet.edit ? 'Edit labels' : 'Label for this day', expense: 'Add expense', cats: 'Your categories',
-    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed?.of ? 'Change just this day' : s.items.some(i => i.id === ed?.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', cap: 'You got a capsule', prize: 'You won a prize', wins: 'Closet', gift: `A copy for ${who(them)}`, take: 'Your own copy', buds: 'Your buddies', keep: (() => { const i = sheet?.t === 'keep' ? itemOf(sheet.id) : null; return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
+    journal: `Journal, ${short(sel)}`, booking: 'Add a booking', detail: det?.text || '', edit: ed?.of ? 'Change just this day' : s.items.some(i => i.id === ed?.id) ? 'Edit plan' : 'New plan', more: 'More', order: `Reorder ${short(sel)}`, ticket: tk?.title || 'Booking', photo: tk?.title || 'Ticket', merge: 'Add from another phone', place: s.items.find(i => sheet?.t === 'place' && i.id === sheet.id)?.text || 'Put on a day', copy: 'Your plan as text', exp: s.expenses.find(x => sheet?.t === 'exp' && x.id === sheet.id)?.title || 'Expense', cap: 'You got a capsule', prize: 'You won a prize', wins: 'Closet', gift: `A copy for ${who(them)}`, take: 'Your own copy', whose: sheet?.t === 'whose' && !sheet.here && IOS ? 'Whose iPhone is this?' : 'Whose phone is this?', buds: 'Your buddies', keep: (() => { const i = sheet?.t === 'keep' ? itemOf(sheet.id) : null; return i ? keepName(keepFor(i)) : '' })(), budget: 'Budgets', recap: sheet?.t === 'recap' ? `${MONL[+sheet.m.slice(5) - 1]} ${sheet.m.slice(0, 4)}` : ''
   }
 
   const tabs = (wide ? [['day', 'Day'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']] : [['day', 'Day'], ['cal', 'Calendar'], ['ideas', 'Ideas'], ['money', 'Money'], ['play', 'Play']]) as [View, string][]

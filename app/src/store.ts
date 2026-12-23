@@ -39,6 +39,7 @@ export type Data = {
   budgets: Record<string, Budget>  // 'day', 'week' and 'month' for every one of those, 'trip:<id>' for a trip
   journal: Entry[]; trips: Trip[]
   purse: { a: Purse; b: Purse }
+  mirror?: true    // written from the other person's side: set in the copy one of you makes for the other, so files know which way round they are
   apart?: true     // the other person has their own copy of the app, which looks after their points and outfits
   gone: string[]   // ids of deleted expenses and entries, so adding someone's file can't bring them back
   locks: true      // settled expenses have their rates locked (older data gets this once, in clean())
@@ -71,7 +72,7 @@ const newPurse = (): Purse => ({ since: iso(new Date()), got: {}, prizes: [], we
 export function blank(): Data {
   return {
     v: 2, items: [], labels: DEFAULT_LABELS.map(l => ({ ...l })), dayLabels: {}, done: {}, bookings: [],
-    cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Girlfriend' }, buds: { a: 'cat', b: 'bunny' },
+    cats: DEFAULT_CATS.map(c => ({ ...c })), expenses: [], names: { a: 'You', b: 'Partner' }, buds: { a: 'cat', b: 'bunny' },
     rate: 7.1, rateStr: '7.10', hkd: 7.8, hkdStr: '7.80', mop: 8.03, mopStr: '8.03', period: 'trip', journal: [], trips: [], budgets: {}, gone: [], locks: true,
     purse: { a: newPurse(), b: newPurse() }
   }
@@ -92,7 +93,7 @@ export function fromOld(o: any): Data | null {
     d.items.push({ id: typeof i.id === 'string' && /^[\w-]{1,40}$/.test(i.id) ? i.id : uid(), text: i.text.slice(0, 200), label: ['hk', 'sz', 'gz', 'tr'].includes(i.city) ? i.city : 'tr',
       date: ok ? addD(start, i.day) : null, slot: ok ? i.slot : null, line: str(i.line, 120), time: str(i.time, 40), note: str(i.note, 1000), local: '' })
   }
-  d.trips = [{ id: 't1', name: 'China trip', start, end }]
+  d.trips = [{ id: 't1', name: 'China trip', start, end }]; d.names.b = 'Girlfriend'
   // Label each planned day with the city most of its plans are in.
   const by: Record<string, Record<string, number>> = {}
   for (const i of d.items) if (i.date && i.label && i.label !== 'tr') { by[i.date] = by[i.date] || {}; by[i.date][i.label] = (by[i.date][i.label] || 0) + 1 }
@@ -147,6 +148,7 @@ export function clean(o: any): Data | null {
   }
   d.purse = { a: cleanPurse(o.purse?.a, iso(new Date()), okId), b: cleanPurse(o.purse?.b, iso(new Date()), okId) }
   if (o.apart === true) d.apart = true
+  if (o.mirror === true) d.mirror = true
   d.gone = [...new Set(arr(o.gone).filter(okId))].slice(-3000)
   d.trips = arr(o.trips).filter(t => t && isDate(t.start) && isDate(t.end)).map(t => ({ id: id(t.id), name: str(t.name, 60) || 'Trip', start: t.start, end: t.end >= t.start ? t.end : t.start, ...(t.solo === true ? { solo: true as const } : {}) }))
   return d
@@ -212,13 +214,13 @@ export function phoneId(): string {
   try { let p = localStorage.getItem('planner-phone'); if (!okId(p)) { p = uid(); localStorage.setItem('planner-phone', p) } return p } catch { return '' }
 }
 
-export async function makeBackup(d: Data, gift = false): Promise<string> {
+export async function makeBackup(d: Data, left?: string[]): Promise<string> { // left: this is a copy for the other person, and these are the ids of what was left out of it
   const photos: Record<string, string> = {}
   for (const p of new Set([...d.journal, ...d.bookings].flatMap(x => x.photos))) { try { const b = await getPhoto(p); if (b) photos[p] = await toDataURL(b) } catch { /* skip a photo that can't be read */ } }
-  return JSON.stringify({ app: 'planner', v: 2, from: phoneId(), saved: new Date().toISOString(), ...(gift ? { gift: true } : {}), data: d, photos })
+  return JSON.stringify({ app: 'planner', v: 2, from: phoneId(), saved: new Date().toISOString(), ...(left ? { gift: true, left } : {}), data: d, photos })
 }
 
-export type Backup = { data: Data; photos: Record<string, string>; from: string; saved: string; gift?: boolean }  // gift: made for the other person's phone, by partnerCopy()
+export type Backup = { data: Data; photos: Record<string, string>; from: string; saved: string; gift?: boolean; left?: string[] }  // gift: made for the other person's phone, by partnerCopy()
 /* Read a backup from this version, or from the first version of the app (its plan is moved over). Photos aren't stored until storePhotos(). */
 export function parseBackup(text: string): Backup | null {
   let o: any; try { o = JSON.parse(text) } catch { return null }
@@ -227,7 +229,7 @@ export function parseBackup(text: string): Backup | null {
     const data = clean(o.data); if (!data) return null
     const photos: Record<string, string> = {}
     for (const [id, url] of Object.entries(o.photos || {})) if (okId(id) && typeof url === 'string' && url.startsWith('data:image/')) photos[id] = url
-    return { data, photos, from: okId(o.from) ? o.from : '', saved: str(o.saved, 40), gift: o.gift === true }
+    return { data, photos, from: okId(o.from) ? o.from : '', saved: str(o.saved, 40), gift: o.gift === true, left: arr(o.left).filter(okId) }
   }
   const data = fromOld(o.plan && typeof o.plan === 'object' ? o.plan : o)
   return data && { data, photos: {}, from: '', saved: '' }
@@ -277,20 +279,46 @@ export function sharedPart(d: Data, me: 'a' | 'b'): Data {
   return { ...d, items, dayLabels, trips, expenses, labels: d.labels.filter(l => used.has(l.id) || items.some(i => i.label === l.id)), done: Object.fromEntries(Object.entries(d.done).filter(([k]) => ids.has(k.split(/[@#]/)[0]))),
     bookings: d.bookings.filter(b => on(b.date)), journal: d.journal.filter(j => on(j.date)), budgets: Object.fromEntries(Object.entries(d.budgets).filter(([k]) => k === 'day' || trips.some(t => k === 'trip:' + t.id))) }
 }
+/* Whose app this is: the side called "You". */
+export const sideOf = (d: Data): 'a' | 'b' => d.names.b.trim().toLowerCase() === 'you' && d.names.a.trim().toLowerCase() !== 'you' ? 'b' : 'a'
+/* Everything that is only mine, by id: what sharedPart() leaves out. */
+export function onlyMine(d: Data, me: 'a' | 'b'): string[] {
+  const p = sharedPart(d, me), out: string[] = []
+  for (const k of ['items', 'expenses', 'journal', 'bookings', 'trips'] as const) { const have = new Set((p[k] as { id: string }[]).map(x => x.id)); for (const x of d[k] as { id: string }[]) if (!have.has(x.id)) out.push(x.id) }
+  return out
+}
 /* A start for the other person's own copy of the app: the shared part, written from their side, so on their phone they are "You". */
 export function partnerCopy(d: Data, me: 'a' | 'b', myName: string): Data {
   const p = sharedPart(d, me), them = me === 'a' ? 'b' : 'a', side = (w: 'a' | 'b'): 'a' | 'b' => w === them ? 'a' : 'b', budgets: Record<string, Budget> = {}
   for (const k of ['day', 'week', 'month', ...Object.keys(p.budgets)]) { const b = d.budgets[k]; if (b) { const x: Budget = { a: b[them], b: k === 'week' || k === 'month' ? null : b[me], cur: 'USD' }; if (x.a || x.b) budgets[k] = x } }
-  return { ...p, budgets, names: { a: 'You', b: myName.trim().slice(0, 30) || 'Partner' }, buds: { a: d.buds[them], b: d.buds[me] }, purse: { a: d.purse[them], b: d.purse[me] }, apart: true, period: 'trip',
+  const { mirror, ...rest } = p
+  return { ...rest, ...(mirror ? {} : { mirror: true as const }), budgets, names: { a: 'You', b: myName.trim().slice(0, 30) || 'Partner' }, buds: { a: d.buds[them], b: d.buds[me] }, purse: { a: d.purse[them], b: d.purse[me] }, apart: true, period: 'trip',
     expenses: p.expenses.map(e => ({ ...e, paid: side(e.paid) })), journal: p.journal.map(j => ({ ...j, who: side(j.who) })) }
 }
-/* Open such a copy. A phone that already has its own things keeps them, and gets the trip, points and outfits added. */
-export function takeIn(mine: Data, theirs: Data) {
-  const own = mine.items.length + mine.expenses.length + mine.journal.length + mine.trips.length > 0; if (!own) return { data: { ...theirs }, own }
+/* Turn a phone that was set up as one person's into the other's, on the spot. `keep`: what's on days outside the trips was added by its new owner. */
+export function switchSide(d: Data, myName: string, keep: boolean): Data {
+  const me = sideOf(d), c = partnerCopy(d, me, myName); if (!keep) return c
+  const mine = new Set(onlyMine(d, me)), only = <T extends { id: string }>(l: T[]) => l.filter(x => mine.has(x.id))
+  return { ...c, items: [...c.items, ...only(d.items)], expenses: [...c.expenses, ...only(d.expenses).map(e => ({ ...e, paid: 'a' as const }))], journal: [...c.journal, ...only(d.journal).map(j => ({ ...j, who: 'a' as const }))], bookings: [...c.bookings, ...only(d.bookings)], trips: [...c.trips, ...only(d.trips)], labels: d.labels, dayLabels: d.dayLabels, done: d.done }
+}
+/* Open such a copy. A phone that already has its own things keeps them, and gets the trip, points and outfits added.
+   A phone that was set up with the sender's own backup is put right first: what is the sender's comes off, and only what was added since stays. */
+export function takeIn(was: Data, theirs: Data, left: string[] = []) {
+  const notMine = new Set(left), given = new Set([...theirs.items, ...theirs.expenses].map(x => x.id)), have = [...was.items, ...was.expenses, ...was.journal, ...was.bookings]
+  const wrong = have.some(x => notMine.has(x.id)) || sameSide(was, theirs) === false || (!was.apart && !was.mirror && have.some(x => given.has(x.id)))
+  let mine = was
+  if (wrong) {
+    const off = new Set([...left, ...[...theirs.items, ...theirs.expenses, ...theirs.journal, ...theirs.bookings, ...theirs.trips].map(x => x.id)]), keep = <T extends { id: string }>(l: T[]) => l.filter(x => !off.has(x.id)), items = keep(was.items), h = theirs.purse.b
+    const prizes = was.purse.a.prizes.filter(p => !h.prizes.some(z => z.id === p.id)), used = new Set(items.map(i => i.label))
+    mine = { ...was, items, expenses: keep(was.expenses), journal: keep(was.journal), bookings: keep(was.bookings), trips: keep(was.trips), labels: was.labels.filter(l => used.has(l.id)), dayLabels: {}, budgets: {}, gone: [], done: Object.fromEntries(Object.entries(was.done).filter(([k]) => items.some(i => i.id === k.split(/[@#]/)[0]))),
+      purse: { a: { ...was.purse.a, prizes, got: Object.fromEntries(Object.entries(was.purse.a.got).filter(([k]) => !(k in h.got))), wear: [] }, b: newPurse() } }
+  }
+  const kept = mine.items.length + mine.expenses.length + mine.journal.length + mine.bookings.length, own = kept + mine.trips.length + mine.purse.a.prizes.length > 0
+  if (!own) return { data: { ...theirs }, own, wrong, kept }
   const add = <T extends { id: string }>(x: T[], y: T[]) => { const n = new Map(y.map(z => [z.id, z])); return [...x.map(z => n.get(z.id) || z), ...y.filter(z => !x.some(q => q.id === z.id))] }
-  const m = merge(mine, theirs, false).data, untouched = !mine.purse.a.prizes.length
-  return { own, data: { ...m, items: add(mine.items, theirs.items), trips: add(mine.trips, theirs.trips), labels: add(mine.labels, theirs.labels), bookings: add(mine.bookings, theirs.bookings), dayLabels: { ...mine.dayLabels, ...theirs.dayLabels }, done: { ...theirs.done, ...mine.done },
-    budgets: { ...theirs.budgets, ...mine.budgets }, names: { a: mine.names.a, b: theirs.names.b }, buds: { a: untouched ? theirs.buds.a : mine.buds.a, b: theirs.buds.b }, apart: true as const,
+  const m = merge(mine, theirs, false).data, untouched = wrong || !mine.purse.a.prizes.length
+  return { own, wrong, kept, data: { ...m, items: add(mine.items, theirs.items), trips: add(mine.trips, theirs.trips), labels: add(mine.labels, theirs.labels), bookings: add(mine.bookings, theirs.bookings), dayLabels: { ...mine.dayLabels, ...theirs.dayLabels }, done: { ...theirs.done, ...mine.done },
+    budgets: { ...theirs.budgets, ...mine.budgets }, names: { a: 'You', b: theirs.names.b }, buds: { a: untouched ? theirs.buds.a : mine.buds.a, b: theirs.buds.b }, apart: true as const, ...(theirs.mirror ? { mirror: true as const } : {}),
     purse: { a: { ...m.purse.a, wear: untouched ? theirs.purse.a.wear : mine.purse.a.wear }, b: { ...m.purse.b, wear: theirs.purse.b.wear } } } as Data }
 }
 
