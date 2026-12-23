@@ -1,4 +1,8 @@
 import './seasonal/integration/Planner.css'
+import './cabin.css'
+import './wallet.css'
+import { CategoryArt, PocketArt, ReceiptArt } from './money-art'
+import { CategoryChoices, PriceTicket, Receipts, WalletIcon, expenseAmount } from './wallet'
 import { SeasonalBackdrop } from './seasonal/integration/SeasonalBackdrop'
 import { describe } from './seasonal/source/art.mjs'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -184,6 +188,7 @@ export default function App() {
   const [mg, setMg] = useState<(Backup & { flip: boolean; sure: boolean }) | null>(null), mergeIn = useRef<HTMLInputElement>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>(loadDrafts)
   useEffect(() => { saveDrafts(drafts) }, [drafts])
+  const [moneyPanel, setMoneyPanel] = useState<'log' | 'breakdown' | 'budget'>('log')
   const [mdate, setMdate] = useState<string | null>(null), [bar, setBar] = useState<number | null>(null), [bd, setBd] = useState<Record<string, { a: string; b: string }>>({})
   const [dark, setDark] = useState(isDark), [, wake] = useState(0) // the scene goes to night with the phone's dark mode, and its sky catches up whenever the app is opened again
   useEffect(() => {
@@ -369,11 +374,13 @@ export default function App() {
   const openBudgets = () => { const o: typeof bd = {}; for (const k of ['day', 'week', 'month', tripKey]) if (k) o[k] = { a: s.budgets[k]?.a ? String(s.budgets[k].a) : '', b: s.budgets[k]?.b ? String(s.budgets[k].b) : '' }; setBd(o); setSheet({ t: 'budget' }) }
   const lastMonth = addD(today.slice(0, 7) + '-01', -1).slice(0, 7)
   const monthHas = (m: string) => s.expenses.some(e => !e.settle && e.date.slice(0, 7) === m)
-  const expDates = [...new Set(s.expenses.filter(inPer).map(e => e.date))].sort().reverse()
+  const entries = s.expenses.filter(inPer)
+  // Looking at another day, week or month in Money logs there. If it includes the day you're on, it's that day.
+  const entryDate = ui.view === 'money' && ['day', 'week', 'month'].includes(period) && (sel < from || sel > to) ? mon : sel
   const own = (e: Exp) => !e.settle && e.paid === me && e.split === 'payer' && !both(e.date) // nothing to say about sharing
   const splitText = (e: Exp) => e.settle ? `${who(e.paid)} paid ${obj(who(e.paid === 'a' ? 'b' : 'a'))} back` : `${who(e.paid)} paid, ` + (e.split === 'equal' ? 'split 50/50' : e.split === 'payer' ? `just for ${obj(who(e.paid))}` : `for ${obj(who(e.paid === 'a' ? 'b' : 'a'))}`)
   const daySpent = s.expenses.filter(e => !e.settle && e.date === sel).reduce((n, e) => n + toU(e), 0)
-  const amt = parseFloat(d.amount.replace(/,/g, '')) || 0, amtU = amt / per(d.cur)
+  const amt = expenseAmount(d.amount), amtU = amt / per(d.cur)
   const jd: Draft = drafts[sel] || { who: d.jWho, text: '', photos: [] }, hasDraft = !!(jd.text.trim() || jd.photos.length)
   const setJd = (date: string, f: (x: Draft) => Draft) => setDrafts(o => ({ ...o, [date]: f(o[date] || { who: d.jWho, text: '', photos: [] }) }))
   const dropDraft = (date: string) => setDrafts(o => { const { [date]: _gone, ...rest } = o; return rest })
@@ -386,13 +393,20 @@ export default function App() {
 
   /* ---------- actions ---------- */
   const openRef = useRef((_x: string) => {}); openRef.current = x => { openExpense(); dd({ eDate: x }) }
-  const openExpense = () => { dd({ amount: '', title: '', cat: d.cat && s.cats.some(c => c.id === d.cat) ? d.cat : (s.cats[0]?.id || ''), cur: dayCur(), eDate: sel, oneOff: false, shared: false, paid: me, split: 'equal' }); setSheet({ t: 'expense' }) }
+  const openExpense = () => { dd({ amount: '', title: '', cat: d.cat && s.cats.some(c => c.id === d.cat) ? d.cat : (s.cats[0]?.id || ''), cur: dayCur(), eDate: entryDate, oneOff: false, shared: false, paid: me, split: 'equal' }); setSheet({ t: 'expense' }) }
   // The day's label picks the likely currency: HK dollars in Hong Kong, patacas in Macau, RMB on the mainland; otherwise the last one used, or US dollars away from a trip.
-  function dayCur(): Cur { const n = (lab?.name || '').toLowerCase(); return lid === 'hk' || /hong ?kong/.test(n) ? 'HKD' : /maca[uo]/.test(n) ? 'MOP' : lid === 'sz' || lid === 'gz' || /shenzhen|guangzhou|china|beijing|shanghai/.test(n) ? 'CNY' : tripOf(sel) ? d.cur : 'USD' }
+  function dayCur(): Cur {
+    const label = entryDate === sel ? lab : s.labels.find(x => x.id === s.dayLabels[entryDate])
+    const n = (label?.name || '').toLowerCase(), lid = label?.id
+    return lid === 'hk' || /hong ?kong/.test(n) ? 'HKD' : /maca[uo]/.test(n) ? 'MOP' : lid === 'sz' || lid === 'gz' || /shenzhen|guangzhou|china|beijing|shanghai/.test(n) ? 'CNY' : tripOf(entryDate) ? d.cur : 'USD'
+  }
   const saveExpense = () => {
-    if (!amt || amt < 0) { say('Put in an amount first'); return }
+    if (!amt) { say('Enter a positive amount with up to two decimal places.'); return }
+    if (!isDate(d.eDate) || iso(pd(d.eDate)) !== d.eDate) { say('Choose an expense date.'); return }
     const e = draftExp(), was = standing(s.expenses, me, e.date), o = standing([...s.expenses, e], me, e.date).filter((x, i) => x.over && x.spent > was[i].spent)
     up({ expenses: [...s.expenses, e] }); setSheet(null)
+    setMoneyPanel('log')
+    if (ui.view === 'money' && ['day', 'week', 'month'].includes(period) && !inPer(e)) setMdate(e.date)
     const logged = `Logged ${inCur(d.cur, amt)}${d.cur === 'USD' ? '' : `, about ${fd(amtU)}`}`
     if (o.length) say(`${logged}. ${overText(me, o)}.`, { bad: true }); else say(logged)
   }
@@ -644,7 +658,7 @@ export default function App() {
     <section className="sheet" aria-label={`Plan for ${long(sel)}`} onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
       onTouchEnd={e => { const dx = e.changedTouches[0].clientX - touch.current.x, dy = e.changedTouches[0].clientY - touch.current.y; if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) goDay(addD(sel, dx < 0 ? 1 : -1)) }}>
       <div className={'scene-box sky-' + sky}>
-        <Scene kind={sceneFor(lab?.name || '')} sky={sky} pair={{ a: kindOf('a'), b: kindOf('b'), ma: moodOn('a', sel), mb: moodOn('b', sel), wa: s.purse.a.wear, wb: s.purse.b.wear, only: both(sel) ? undefined : me }} />
+        <Scene date={sel} kind={sceneFor(lab?.name || '')} sky={sky} pair={{ a: kindOf('a'), b: kindOf('b'), ma: moodOn('a', sel), mb: moodOn('b', sel), wa: s.purse.a.wear, wb: s.purse.b.wear, only: both(sel) ? undefined : me }} />
         <button className="crew-btn" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }} />
         {dayDone(sel) ? <span key={sel} className="scene-mark">{postmark(sel, true)}<span className="vh">{short(sel)} is finished</span></span>
           : sel === today && soon && <button className="luggage" onClick={() => goDay(soon.start)}><b>{soonIn}</b><span>{soonIn === 1 ? 'day' : 'days'} to<br />{soon.name}</span></button>}
@@ -665,7 +679,7 @@ export default function App() {
       {sel === today && due.length > 0 && <section className="due" aria-label="Reminders"><h2 className="plain"><Ic k="bell" size={18} />Reminders</h2>
         {due.map(x => <div key={x.key} className="due-row"><button className="line-main" onClick={() => setSheet({ t: 'detail', id: x.item.id })}><span className="pen">{x.item.text}</span><span className="small">{dueText(x.item)[0].toUpperCase() + dueText(x.item).slice(1)}, {slotName(x.item.slot).toLowerCase()}</span></button><button className="btn small-b" aria-label={`Got it: ${x.item.text}`} onClick={() => gotIt([x.key], [x.item.date!])}>Got it</button></div>)}</section>}
 
-      {sel === today && overs.length > 0 && <button className="alert" onClick={() => setUi(u => ({ ...u, view: 'money' }))}><Warn /><span>{overText(me, overs)}</span></button>}
+      {sel === today && overs.length > 0 && <button className="alert" onClick={() => { setMoneyPanel('budget'); setUi(u => ({ ...u, view: 'money' })) }}><Warn /><span>{overText(me, overs)}</span></button>}
 
       {nxt && (() => { const dr = directions(nxt); return (
         <div className="next">
@@ -754,34 +768,43 @@ export default function App() {
 
   /* ---------- Money ---------- */
   const moneyView = (
-    <section className="bill" aria-label="Money">
-      <section className={'stand' + (overs.length ? ' bad' : '')} aria-label="Your budgets now">
-        <button className="peek" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{here.map(w => <span key={w} style={{ ['--c' as any]: kindOf(w) === 'panda' ? BUDDIES.panda.shade : BUDDIES[kindOf(w)].c }}><Buddy kind={kindOf(w)} who={w} size={46} wear={s.purse[w].wear} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /><i /><i /></span>)}</button>
-        {overs.length > 0 && <p className="stand-h"><Warn size={20} />{isYou(who(me)) ? 'You’re over budget' : `${who(me)} is over budget`}</p>}
-        {anyBudget ? <>
-          {now.map(x => { const k = (x.key.startsWith('trip:') ? 'trip' : x.key) as Data['period']; return (
-            <button key={x.key} className={'meter' + (x.over ? ' over' : x.close ? ' close' : '')} onClick={() => { up({ period: k }); setMdate(today) }}>
-              <span className="meter-t"><b>{x.name[0].toUpperCase() + x.name.slice(1)}</b>{x.over ? <span className="meter-n">{fd(-x.left)} over</span> : x.budget ? <span className="meter-n">{fd(x.left)} left{x.close ? ', nearly there' : ''}</span> : <span className="mute">No budget</span>}</span>
-              <span className="meter-b" aria-hidden="true"><i style={{ width: `${x.budget ? Math.min(100, x.spent / x.budget * 100) : 0}%` }} /></span>
-              <span className="mute small">{fd(x.spent)}{x.budget ? ` of ${fd(x.budget)}` : ' spent'}</span>
-            </button>) })}
-          {dayBudget && <button className="earn" onClick={() => setUi(u => ({ ...u, view: 'play' }))}><Coin size={20} /><span>{toCollect.length ? 'You have points to collect' : todayPoints ? `Today is worth ${todayPoints} points so far` : 'Over budget today, so no points'}</span></button>}
-          <button className="link" onClick={openBudgets}>Edit budgets</button></>
-        : <><p className="pen">Set a budget for each day, week and month</p><p className="mute small">The app warns you in red as soon as you go over, and before you save the expense that does it.</p><button className="btn full" onClick={openBudgets}>Set budgets</button></>}
-      </section>
-      <button className="btn primary full" onClick={openExpense}>Add expense</button>
-      {(!square || together) && <div className="owe">
-        <div className="grow"><p className="owe-t">{balance}</p><p className="mute small">{square ? 'Nobody owes anything.' : 'Counting everything logged, converted at your rates.'}</p></div>
-        {!square && <button className="btn primary" onClick={settle}>Settle up</button>}
-      </div>}
-      {today.slice(8) <= '07' && monthHas(lastMonth) ? <button className="recap-card" onClick={() => setSheet({ t: 'recap', m: lastMonth, w: me })}><span className="grow"><span className="pen">Your {MONL[+lastMonth.slice(5) - 1]} recap is ready</span><span className="mute small">Where it went, your biggest days, and how it compares</span></span><Chev d="r" /></button>
-        : <button className="recap-card" onClick={() => setSheet({ t: 'recap', m: (period === 'month' ? mon : today).slice(0, 7), w: me })}><span className="grow"><span className="pen">{MONL[+(period === 'month' ? mon : today).slice(5, 7) - 1]} recap</span><span className="mute small">Where it went, your biggest days, and how it compares</span></span><Chev d="r" /></button>}
+    <section className="bill pp-wallet" aria-label="Money">
+      {overs.length > 0 && moneyPanel !== 'budget' && <button className="alert" onClick={() => setMoneyPanel('budget')}><Warn/><span>{overText(me, overs)}</span><WalletIcon k="next" /></button>}
       <div className="seg" role="group" aria-label="Which spending to show">
         {([['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ...(curTrip ? [['trip', 'Trip']] : []), ['all', 'All']] as [Data['period'], string][]).map(([k, l]) => <button key={k} aria-pressed={period === k} onClick={() => up({ period: k })}>{l}</button>)}
       </div>
-      <section className="budgets" aria-label={`Budgets, ${periodName}`}>
+      <section className="pp-fare" aria-label="Spending summary">
         <div className="h-row"><h2 className="plain">{periodName[0].toUpperCase() + periodName.slice(1)}</h2>
           {['day', 'week', 'month'].includes(period) && <span className="step"><button className="sq" aria-label={`Previous ${period}`} onClick={() => stepBy(-1)}><Chev d="l" /></button><button className="sq" aria-label={`Next ${period}`} onClick={() => stepBy(1)}><Chev d="r" /></button></span>}</div>
+        <div className="pp-fare-body">
+          <div>
+            <span className="pp-kicker">{folk().length > 1 ? 'Spent together' : 'Total spent'}</span>
+            <p className="pp-sum num">{fd(total)}</p>
+            <p className="pp-count">{spend.length} {spend.length === 1 ? 'expense' : 'expenses'} · USD</p>
+          </div>
+          <PocketArt size={126}/>
+        </div>
+        {!!aside.length && <p className="pp-aside">One-offs excluded · {fd(aside.reduce((sum,e) => sum + toU(e),0))}</p>}
+        <div className="pp-perforation" />
+        <button className="btn primary full" onClick={openExpense}><WalletIcon k="add" size={23}/>Add expense</button>
+      </section>
+      <div className="pp-balance">
+        <button className="pp-pals" aria-label="Your buddies" onClick={() => { hop(); setSheet({ t: 'buds' }) }}>{here.map(w => <span key={w}><Buddy kind={kindOf(w)} who={w} size={36} head wear={s.purse[w].wear} mood={isOver(w) ? 'worried' : cheer ? 'dance' : 'idle'} /></span>)}</button>
+        <div className="grow"><b>{!square || together ? balance : who(me)}</b>
+          <span className="mute small">{!square ? 'Balance across all dates' : together ? 'No outstanding balance' : 'Personal expenses'}</span></div>
+        {!square && <button className="btn small-b" onClick={settle}>Settle up</button>}
+      </div>
+      <div className="pp-views" role="group" aria-label="Money view">
+        {([['log','Activity'],['breakdown','Breakdown'],['budget','Budgets']] as const).map(([key,text]) => <button key={key} aria-pressed={moneyPanel === key} onClick={() => setMoneyPanel(key)}>{text}</button>)}
+      </div>
+      {moneyPanel === 'log' && <Receipts key={period + ':' + from + ':' + entries.length} rows={entries}
+        shortDate={short} original={e => inCur(e.cur, e.amount)} converted={e => fd(toU(e))}
+        info={e => ({ category: e.settle ? 'Settled up' : C(e.cat).name, color: e.settle ? 'var(--s2)' : C(e.cat).color,
+          detail: e.settle ? splitText(e) : C(e.cat).name + (own(e) ? '' : ' · ' + splitText(e)) })}
+        open={e => setSheet({ t: 'exp', id: e.id })} remove={removeExpense} />}
+      {moneyPanel === 'breakdown' && <>
+      <section className="budgets" aria-label={`Budgets, ${periodName}`}>
+        <h2 className="plain">Spending by person</h2>
         <div className={'pies' + (folk().length < 2 ? ' one' : '')}>
           {folk().map(w => { const sl = personSlices(w), spent = sl.reduce((n, x) => n + x.value, 0), b = bud?.[w] || null, left = b ? b - spent : null; return (
             <div key={w} className={'pie-cell' + (left !== null && left < -.005 ? ' bad' : '')}>
@@ -801,25 +824,32 @@ export default function App() {
 
       <section className="plate" aria-label="By category"><div className="h-row"><h2 className="plain">By category</h2><button className="btn small-b" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats' }) }}>Edit categories</button></div>
       {catRows.length ? catRows.map(k => (
-        <div key={k} className="bar-row">
-          <p><span className="dot" style={{ background: C(k).color, borderColor: C(k).color }} /><span className="grow">{C(k).name}</span><span className="num pen">{fd(catTot[k])}</span><span className="num mute small usd">{total ? Math.round(catTot[k] / total * 100) : 0}%</span></p>
+        <div key={k} className="bar-row pp-cat-bar">
+          <p><CategoryArt name={C(k).name} size={30}/><span className="grow">{C(k).name}</span><span className="num pen">{fd(catTot[k])}</span><span className="num mute small usd">{total ? Math.round(catTot[k] / total * 100) : 0}%</span></p>
           <span className="bar"><i style={{ width: Math.round(catTot[k] / maxC * 100) + '%', background: C(k).color }} /></span>
         </div>)) : <p className="mute">Nothing logged for {periodName} yet. Tap Add expense to log the first one.</p>}</section>
 
-      {!!expDates.length && <section className="plate" aria-label="Expenses"><h2 className="plain">Expenses</h2>
-      {expDates.map(x => (
-        <div key={x}>
-          <h3 className="date-h">{short(x)}</h3>
-          {s.expenses.filter(e => e.date === x && inPer(e)).map(e => (
-            <div key={e.id} className="exp">
-              <button className="exp-main" disabled={e.settle} onClick={() => setSheet({ t: 'exp', id: e.id })}><span className="pen">{e.settle ? 'Settled up' : e.title}</span><span className="mute small">{(e.settle ? '' : C(e.cat).name) + (own(e) ? '' : (e.settle ? '' : ', ') + splitText(e))}</span>{e.oneOff && <span className="one-tag">One-off</span>}</button>
-              <span className="num-col"><span className="pen num">{fd(toU(e))}</span>{e.cur !== 'USD' && <span className="mute small num">{inCur(e.cur, e.amount)}</span>}</span>
-              <button className="x" aria-label={`Delete ${e.title}`} onClick={() => removeExpense(e)}><X /></button>
-            </div>))}
-        </div>))}</section>}
-
-      <div className="settings">
-        <h2 className="plain">Names and exchange rates</h2>
+      </>}
+      {moneyPanel === 'budget' && <>
+      <section className={'stand' + (overs.length ? ' bad' : '')} aria-label="Your budgets now">
+        <div className="pp-budget-title"><div><h2 className="plain">Budget check</h2><span className="mute small">{short(today)} · USD</span></div><PocketArt size={69}/></div>
+        {overs.length > 0 && <p className="stand-h"><Warn size={20} />{isYou(who(me)) ? 'You’re over budget' : `${who(me)} is over budget`}</p>}
+        {anyBudget ? <>
+          {now.map(x => { const k = (x.key.startsWith('trip:') ? 'trip' : x.key) as Data['period']; return (
+            <button key={x.key} className={'meter' + (x.over ? ' over' : x.close ? ' close' : '')} onClick={() => { up({ period: k }); setMdate(today); setMoneyPanel('breakdown') }}>
+              <span className="meter-t"><b>{x.name[0].toUpperCase() + x.name.slice(1)}</b>{x.over ? <span className="meter-n">{fd(-x.left)} over</span> : x.budget ? <span className="meter-n">{fd(x.left)} left{x.close ? ', nearly there' : ''}</span> : <span className="mute">No budget</span>}</span>
+              <span className="meter-b" aria-hidden="true"><i style={{ width: `${x.budget ? Math.min(100, x.spent / x.budget * 100) : 0}%` }} /></span>
+              <span className="mute small">{fd(x.spent)}{x.budget ? ` of ${fd(x.budget)}` : ' spent'}</span>
+            </button>) })}
+          {dayBudget && <button className="earn" onClick={() => setUi(u => ({ ...u, view: 'play' }))}><Coin size={20} /><span>{toCollect.length ? 'You have points to collect' : todayPoints ? `Today is worth ${todayPoints} points so far` : 'Over budget today, so no points'}</span></button>}
+          <button className="link" onClick={openBudgets}>Edit budgets</button></>
+        : <><p className="pen">Set a budget for each day, week and month</p><p className="mute small">See how much is left and get a warning before saving an expense that goes over budget.</p><button className="btn full" onClick={openBudgets}>Set budgets</button></>}
+      </section>
+      </>}
+      {today.slice(8) <= '07' && monthHas(lastMonth) ? <button className="recap-card" onClick={() => setSheet({ t: 'recap', m: lastMonth, w: me })}><span className="grow"><span className="pen">Your {MONL[+lastMonth.slice(5) - 1]} recap is ready</span><span className="mute small">Where it went, your biggest days, and how it compares</span></span><Chev d="r" /></button>
+        : <button className="recap-card" onClick={() => setSheet({ t: 'recap', m: (period === 'month' ? mon : today).slice(0, 7), w: me })}><span className="grow"><span className="pen">{MONL[+(period === 'month' ? mon : today).slice(5, 7) - 1]} recap</span><span className="mute small">Where it went, your biggest days, and how it compares</span></span><Chev d="r" /></button>}
+      <details className="pp-rates">
+        <summary>Names and exchange rates</summary>
         <div className="two">
           <label>{me === 'a' ? 'Your name' : 'Their nickname'}<input value={s.names.a} onChange={e => up({ names: { ...s.names, a: e.target.value } })} /></label>
           <label>{me === 'b' ? 'Your name' : 'Their nickname'}<input value={s.names.b} onChange={e => up({ names: { ...s.names, b: e.target.value } })} /></label>
@@ -828,7 +858,7 @@ export default function App() {
           <label>Macau patacas for 1 US dollar<input inputMode="decimal" value={s.mopStr} onChange={e => { const n = parseFloat(e.target.value); up({ mopStr: e.target.value, mop: n > 0 ? n : s.mop }) }} /></label>
         </div>
         <p className="mute small">Everything converts to US dollars with these rates, and changing one updates the totals right away. Anything you've already settled up keeps the rate it was settled at. 7.10 RMB is only a starting guess, so put in the real rate before you go: the app works offline and can't look it up. The Hong Kong dollar is pegged to the US dollar between 7.75 and 7.85, and the pataca is pegged to the Hong Kong dollar (HK$1 = MOP 1.03), so 7.80 and 8.03 stay close.</p>
-      </div>
+      </details>
     </section>
   )
 
@@ -945,7 +975,7 @@ export default function App() {
   const det = sheet?.t === 'detail' ? itemOf(sheet.id) : undefined
   const chooseStack = <T extends string>(cur: T, opts: [T, string][], set: (v: T) => void, label: string) => (
     <div className="stack-opts" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} className="opt" aria-pressed={cur === v} onClick={() => set(v)}><span className={'radio' + (cur === v ? ' on' : '')} aria-hidden="true" /><span className="grow">{l}</span></button>)}</div>)
-  const oneOffSwitch = (on: boolean, set: (v: boolean) => void) => <button className="switch" role="switch" aria-checked={on} onClick={() => set(!on)}><span className="grow"><span className="pen">Don’t count toward day and week</span><span className="mute small">For big one-offs, like a hotel or flights. It still counts for the month and trip.</span></span><i aria-hidden="true" /></button>
+  const oneOffSwitch = (on: boolean, set: (v: boolean) => void) => <button className="switch" role="switch" aria-checked={on} onClick={() => set(!on)}><span className="grow"><span className="pen">One-off expense</span><span className="mute small">Skip daily and weekly totals. Keep in month and trip totals.</span></span><i aria-hidden="true" /></button>
   const swatch = (c: string, label: string, onClick: () => void) => <button className="sq light" aria-label={label} onClick={onClick}><span className="dot big-dot" style={{ background: c, borderColor: c }} /></button>
 
   const recapBody = (m: string, w: 'a' | 'b') => {
@@ -1062,34 +1092,54 @@ export default function App() {
       </>
     }
     if (sheet.t === 'expense') return <>
-      {choose(d.cur, [['CNY', 'RMB'], ['HKD', 'HK$'], ['MOP', 'MOP'], ['USD', 'US$']], v => dd({ cur: v }), 'Currency you paid in')}
-      <label className="field">Amount in {CUR_NAME[d.cur]}<input className="amount" inputMode="decimal" placeholder="0" value={d.amount} onChange={e => dd({ amount: e.target.value })} /></label>
-      <p className="conv">{d.cur === 'USD' ? 'Already in US dollars' : `About ${fd(amtU)}`}</p>
-      <label className="field">What for<input value={d.title} placeholder="Dinner, taxi, tickets" onChange={e => dd({ title: e.target.value })} /></label>
-      <div className="h-row"><span className="small">Category</span><button className="link" onClick={() => { dd({ newCat: '' }); setSheet({ t: 'cats', back: true }) }}>Edit categories</button></div>
-      <div className="chips">{s.cats.map(c => { const col = slotColor(c.slot); return <button key={c.id} aria-pressed={d.cat === c.id} onClick={() => dd({ cat: c.id })} style={d.cat === c.id ? { background: `color-mix(in srgb, ${col} 24%, var(--card))`, borderColor: col } : { borderColor: col }}>{c.name || 'Unnamed'}</button> })}</div>
-      {mineOnly ? (duo || !square) && <button className="link" onClick={() => dd({ shared: true })}>Split this with {who(them)}</button> : <>
-      <span className="small">Who paid</span>
-      {choose(d.paid, [['a', nA], ['b', nB]], v => dd({ paid: v }), 'Who paid')}
-      <span className="small">Who it was for</span>
-      {chooseStack(d.split, [['equal', 'Both of you, 50/50'], ['payer', `Just ${obj(who(d.paid))}`], ['other', `All for ${obj(who(d.paid === 'a' ? 'b' : 'a'))}`]], v => dd({ split: v }), 'Who it was for')}</>}
-      <label className="field">Date<input type="date" value={d.eDate} onChange={e => dd({ eDate: e.target.value })} /></label>
+      <PriceTicket cur={d.cur} label={'Amount in ' + CUR_NAME[d.cur]} amount={d.amount}
+        hint={d.cur === 'USD' ? 'US dollars' : amt > 0 ? `About ${fd(amtU)} USD` : `US$1 = ${inCur(d.cur, per(d.cur))}`}
+        change={amount => dd({ amount })}>
+        {choose(d.cur, [['CNY', 'RMB'], ['HKD', 'HK$'], ['MOP', 'MOP'], ['USD', 'US$']], v => dd({ cur: v }), 'Currency you paid in')}
+      </PriceTicket>
+      <div className="pp-exp-fields">
+        <label className="field pp-what">What for<input value={d.title} placeholder="Dinner, taxi, tickets" onChange={e => dd({ title: e.target.value })} /></label>
+        <label className="field pp-date">Date<input type="date" value={d.eDate} onChange={e => dd({ eDate: e.target.value })} /></label>
+      </div>
+      <CategoryChoices value={d.cat} cats={s.cats} select={cat => dd({ cat })} edit={() => { dd({ newCat: '' }); setSheet({ t: 'cats', back: true }) }}/>
+      {mineOnly ? (duo || !square) && <button className="link" onClick={() => dd({ shared: true })}>Split this with {who(them)}</button> :
+        <div className="pp-split">
+          <p>Who paid</p>
+          <div className="pp-people" role="group" aria-label="Who paid">
+            {AB.map(w => <button key={w} aria-pressed={d.paid === w} onClick={() => dd({ paid:w })}>{face(w, 29)}<span>{who(w)}</span></button>)}
+          </div>
+          <p>Who it was for</p>
+          {choose<Exp['split']>(d.split, [['equal','Both · 50/50'], ['payer', 'Just ' + obj(who(d.paid))], ['other', 'Just ' + obj(who(d.paid === 'a' ? 'b' : 'a'))]], split => dd({ split }), 'Who it was for')}
+          {!!amt && <div className="pp-split-note" aria-live="polite">{d.split === 'equal' ? `About ${fd(amtU / 2)} USD each` : `${who(d.split === 'payer' ? d.paid : d.paid === 'a' ? 'b' : 'a')} · ${fd(amtU)} USD`}</div>}
+        </div>}
       {oneOffSwitch(d.oneOff, v => dd({ oneOff: v }))}
+      <div className="pp-save">
+      <div className="pp-before-save" aria-live="polite">
       {amt > 0 && (() => { const e = draftExp(), all = [...s.expenses, e]; return (['a', 'b'] as const).map(w => { if (share(e)[w] < .005) return null
         const st = standing(all, w, e.date).filter(x => x.budget), o = st.filter(x => x.over), least = [...st].sort((x, y) => x.left - y.left)[0]
-        return o.length ? <p key={w} className="alert"><Warn /><span>{isYou(who(w)) ? 'This puts you' : `This puts ${who(w)}`} over budget: {list(o.map(x => `${x.name} by ${fd(-x.left)}`))}.</span></p>
+        return o.length ? <p key={w} className="alert"><Warn /><span>{isYou(who(w)) ? 'This puts you' : `This puts ${who(w)}`} over budget for {list(o.map(x => `${x.name} (${fd(-x.left)} over)`))}.</span></p>
           : w === me && least ? <p key={w} className="mute small">Leaves {obj(who(w))} {fd(least.left)} {least.name.startsWith('th') || least.name === 'today' ? least.name : `for ${least.name}`}.</p> : null }) })()}
-      <button className="btn primary full" onClick={saveExpense}>Save expense</button>
+      </div>
+      <button className="btn primary full" onClick={saveExpense}><WalletIcon k="save"/>Save expense</button>
+      </div>
     </>
     if (sheet.t === 'exp') { const e = s.expenses.find(x => x.id === sheet.id); if (!e) return null
       return <>
-        <p className="huge">{fd(toU(e))}</p>
-        <p className="mute small">{e.cur !== 'USD' && `${inCur(e.cur, e.amount)}. `}{C(e.cat).name}, {long(e.date)}.{!own(e) && ` ${splitText(e)}.`}</p>
+        <div className="pp-ticket pp-proof">
+          <div className="pp-proof-head"><CategoryArt name={C(e.cat).name} size={44}/><div className="grow"><b>{C(e.cat).name}</b><span>{long(e.date)} {e.date.slice(0,4)}</span></div></div>
+          <div className="pp-perforation" />
+          <div className="pp-price"><div><p className="pp-sum num">{inCur(e.cur,e.amount)}</p><p>{e.cur === 'USD' ? 'US dollars' : fd(toU(e)) + ' USD'}</p></div><ReceiptArt size={72}/></div>
+          {!own(e) && <b>{splitText(e)}</b>}
+        </div>
+        <button className="btn full pp-again" onClick={() => {
+          openExpense()
+          dd({ amount: String(e.amount), cur: e.cur, cat: C(e.cat).id, title: e.title, oneOff: !!e.oneOff })
+        }}><WalletIcon k="repeat"/>Use again</button>
         {oneOffSwitch(!!e.oneOff, v => up({ expenses: s.expenses.map(x => { if (x.id !== e.id) return x; const { oneOff: _o, ...rest } = x; return v ? { ...rest, oneOff: true as const } : rest }) }))}
         <div className="two"><button className="btn" onClick={() => { removeExpense(e); setSheet(null) }}>Delete</button><button className="btn primary" onClick={() => setSheet(null)}>Done</button></div>
       </> }
     if (sheet.t === 'buds') return <>
-      <div className="bud-stage sky-day"><Nook sky={sky} />{(duo ? AB : [me]).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} wear={s.purse[w].wear} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
+      <div className="bud-stage sky-day"><Nook date={sel} sky={sky} />{(duo ? AB : [me]).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} wear={s.purse[w].wear} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
       {(duo ? [me, them] : [me]).map(w => <div key={w} className="bud-pick" role="group" aria-label={`Buddy for ${who(w)}`}><p className="pen">{who(w)}{w !== me && <span className="mute small"> joins on trip days</span>}</p>
         {w !== me && nickField}
         <div>{(Object.keys(BUDDIES) as BuddyKind[]).map(k => <button key={k} aria-pressed={kindOf(w) === k} onClick={() => { up({ buds: { ...s.buds, [w]: k } }); hop() }}><Buddy kind={k} who={w} size={44} head /><span>{BUDDIES[k].name}</span></button>)}</div></div>)}
@@ -1106,7 +1156,7 @@ export default function App() {
       </> }
     if (sheet.t === 'wins') { const z = dressing && players.includes(dressing) ? dressing : me, wearing = s.purse[z].wear, on_ = wearing.find(k => wearOf(k)!.slot === rack), owned = new Set(s.purse[z].prizes.map(x => x.what)), here = Object.entries(WEARS).filter(([, o]) => o.slot === rack)
       return <>
-        <div className="bud-stage closet sky-day"><Nook sky={sky} /><button aria-label={`${who(z)}: ${BUDDIES[kindOf(z)].name}`} onClick={hop}><Buddy kind={kindOf(z)} who={z} size={116} wear={wearing} mood={cheer ? 'dance' : 'idle'} /></button></div>
+        <div className="bud-stage closet sky-day"><Nook date={sel} sky={sky} /><button aria-label={`${who(z)}: ${BUDDIES[kindOf(z)].name}`} onClick={hop}><Buddy kind={kindOf(z)} who={z} size={116} wear={wearing} mood={cheer ? 'dance' : 'idle'} /></button></div>
         {players.length > 1 && choose(z, [['a', nA], ['b', nB]], v => setDressing(v), 'Whose buddy')}
         {choose(rack, SLOTS_W, v => setRack(v), 'Kind of outfit')}
         <p className="mute small">{owned.size ? 'Tap one to put it on. Tap again for its next color, then to take it off.' : 'Spin the machine to fill this up.'}</p>
@@ -1336,7 +1386,7 @@ export default function App() {
   const main = view === 'day' ? dayView : view === 'cal' ? calView : view === 'ideas' ? ideasView : view === 'money' ? moneyView : view === 'play' ? playView : journalView
 
   return (
-    <div className={'app pp-season-planner' + (stampy ? ' stamped' : '') + (compact ? ' scrolled' : '')} style={{ "--planner-head": headH + "px" } as React.CSSProperties}>
+    <div className={'app pp-season-planner' + (stampy ? ' stamped' : '') + (compact ? ' scrolled' : '') + (view === 'money' ? ' pp-wallet-page' : '')} style={{ "--planner-head": headH + "px" } as React.CSSProperties}>
       <SeasonalBackdrop date={monthNav && !sel.startsWith(ui.month) ? ui.month + '-15' : sel} stamp={stampy} />
       {masthead}
       <div style={{ height: headH }} aria-hidden="true" />
@@ -1350,8 +1400,11 @@ export default function App() {
 
       <Drawer open={!!sheet} onOpenChange={o => { if (!o) setSheet(null) }} shouldScaleBackground={false}>
         <DrawerContent className={'drawer' + (sheet?.t === 'photo' ? ' full' : '')} onPointerDownOutside={e => { if (onToast.current) e.preventDefault() }}>
-          <div className="drawer-in" key={sheet?.t === 'wins' ? 'closet' : 'drawer'}>
-            <DrawerTitle className="drawer-t">{sheet ? titles[sheet.t] : ''}</DrawerTitle>
+          <div className={'drawer-in' + (sheet?.t === 'expense' || sheet?.t === 'exp' ? ' pp-receipt' : '')} key={sheet?.t === 'wins' ? 'closet' : sheet?.t === 'expense' || sheet?.t === 'exp' ? sheet.t : 'drawer'}>
+            {sheet?.t === 'expense' || sheet?.t === 'exp' ? <div className="pp-drawer-head">
+              <DrawerTitle className="drawer-t">{titles[sheet.t]}</DrawerTitle>
+              <button aria-label="Close expense" onClick={() => setSheet(null)}><WalletIcon k="close" /></button>
+            </div> : <DrawerTitle className="drawer-t">{sheet ? titles[sheet.t] : ''}</DrawerTitle>}
             <DrawerDescription className="vh">Make your choice, then close this panel.</DrawerDescription>
             {drawerBody()}
           </div>

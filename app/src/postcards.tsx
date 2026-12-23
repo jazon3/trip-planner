@@ -1,4 +1,6 @@
-import {memo, useId} from 'react'
+import {memo, useId, useMemo} from 'react'
+import {describe, type DayArt} from './seasonal/source/art.mjs'
+import {Vista, vistaColors, TrainStamp} from './vista'
 import type {Kind, Sky} from './art'
 import {BuddyG,scarfOf,type Pair} from './buddies'
 import {Case,Cloud,Flower,Glint,brass,coral,ink,paper,pen} from './stationery'
@@ -19,8 +21,8 @@ const seq=(n:number)=>Array.from({length:n},(_,i)=>i)
 const four=[-1200,-800,-400,0]
 const flight='M0 3Q4-2 9 3Q13-2 18 3'
 
-function Atmosphere({sky,id,land}:{sky:Sky;id:string;land:boolean}) {
-  const p=tones[sky], night=sky==='night', late=nightAir(sky)
+function Atmosphere({sky,id,land,p}:{sky:Sky;id:string;land:boolean;p:ColorSet}) {
+  const night=sky==='night', late=nightAir(sky)
   const sx=land?100:224, sy=(land?{dawn:38,day:23,dusk:34,night:23}:{dawn:52,day:29,dusk:56,night:29})[sky]
   return <>
     <defs>
@@ -256,27 +258,29 @@ function Wake({p}:{p:ColorSet}){
 }
 
 /* The land and sea layers can be exported on their own as static art. */
-const Scenery=memo(function Scenery({sky,kind}:{sky:Sky;kind:Kind}) {
-  const id='sky'+useId().replace(/[^a-z0-9_]/gi,''), p=tones[sky], lit=nightAir(sky)
+const Scenery=memo(function Scenery({sky,kind,info,train}:{sky:Sky;kind:Kind;info?:DayArt;train:boolean}) {
+  const id='sky'+kind+sky+(info?.date||'')+useId().replace(/[^a-z0-9_]/gi,''), p=vistaColors(tones[sky],sky,info), lit=nightAir(sky)
   const land=kind==='school'||kind==='hills'||kind==='travel'
   return <>
-    <Atmosphere sky={sky} id={id} land={land}/>
-    {land?<Ground kind={kind} p={p} sky={sky}/>:<>
+    <Atmosphere sky={sky} id={id} land={land} p={p}/>
+    {land?<Ground kind={kind} p={p} sky={sky} info={info}/>:<>
       <defs><g id={id+'town'}><Blocks o={0} p={p} lit={lit}/></g></defs>
       {four.map(o=><use key={o} href={'#'+id+'town'} x={o}/>)}
       <Landmarks p={p} kind={kind} lit={lit}/>
       <Bay p={p} id={id} lit={lit}/>
     </>}
+    {info&&<Vista info={info} kind={kind} sky={sky} train={train}/>}
   </>
 })
 
-export function Scene({kind,sky,pair}:{kind:Kind;sky:Sky;pair?:Pair}) {
+export function Scene({kind,sky,pair,date}:{kind:Kind;sky:Sky;pair?:Pair;date?:string}) {
   const land=kind==='school'||kind==='hills'||kind==='travel'
+  const info=useMemo(()=>date?describe(date):undefined,[date])
   return <svg className="scene" viewBox="0 0 400 130" width="400" height="130" aria-hidden="true">
-    <Scenery sky={sky} kind={kind}/>
-    {pair&&(land?<Outing kind={kind} pair={pair} sky={sky}/>:<g className="drift"><g className="bob">
+    <Scenery sky={sky} kind={kind} info={info} train={!!pair&&kind==='travel'}/>
+    {pair&&(land?<Outing kind={kind} pair={pair} sky={sky} info={info}/>:<g className="drift"><g className="bob">
       {kind==='hk'?<Ferry pair={pair}/>:<Launch kind={kind} pair={pair}/>}
-      <Wake p={tones[sky]}/>
+      <Wake p={vistaColors(tones[sky],sky,info)}/>
     </g></g>)}
   </svg>
 }
@@ -340,7 +344,7 @@ function Windmill({p,lit}:{p:ColorSet;lit:boolean}) {
     </g>
   </g>
 }
-function Ground({kind,p,sky}:{kind:Kind;p:ColorSet;sky:Sky}){
+function Ground({kind,p,sky,info}:{kind:Kind;p:ColorSet;sky:Sky;info?:DayArt}){
   const lit=nightAir(sky), school=kind==='school', rail=kind==='travel'
   return <>
     {four.map(o=><g key={o} transform={`translate(${o} 0)`}>
@@ -365,7 +369,7 @@ function Ground({kind,p,sky}:{kind:Kind;p:ColorSet;sky:Sky}){
       <path d="M-1600 96H410V108H-1600Z" fill={p.tower}/>
       <path d="M-1600 100H410" stroke={p.trim} strokeWidth="3"/>
       <path d="M-1600 119H410" stroke={p.rear} strokeWidth="27" strokeDasharray="13 52"/>
-      <g transform="translate(165 15) rotate(-10)" {...round}>
+      <g transform={info?'translate(106 17) rotate(-10)':'translate(165 15) rotate(-10)'} {...round}>
         <path d="M-14-2L-7 0L4-1L-5-11H0L13-2L22-2Q30 1 23 3H13L0 12H-5L4 3L-12 4L-18-5H-15Z" stroke={p.tower} strokeWidth="1" fill={paper}/>
         <path d="M-20 3Q-85-20-130-10" stroke={p.cloud} strokeWidth="1.9" strokeDasharray="3 5" fill="none"/>
       </g>
@@ -380,7 +384,7 @@ function Ground({kind,p,sky}:{kind:Kind;p:ColorSet;sky:Sky}){
         <path d="M303-4Q293 19 314 23Q320 36 340 31Q349 47 369 39Q391 56 406 35V-5Z" fill={p.shade}/>
         <path d="M298-5Q291 16 307 17Q320 28 339 22Q350 39 375 27Q393 48 414 17V-5Z" fill={p.leaf}/>
         <path d="M309 12l6-4m8 12 6-3m28 6 7-6m18-11 4 3m7 17 7-6m-48-5-3-4" stroke={p.farm} strokeWidth="4.1"/>
-        {[[321,25],[370,33],[392,12],[343,8]].map(([x,y],i)=><g key={i} transform={`translate(${x} ${y})`}>
+        {!info&&[[321,25],[370,33],[392,12],[343,8]].map(([x,y],i)=><g key={i} transform={`translate(${x} ${y})`}>
           <circle r="4.5" fill="#ffa93f" stroke="#b66031" strokeWidth=".8"/>
           <path d="M0-4Q2-8 5-6Q4-2 0-4" fill="#a5c05e"/><circle cx="-1.5" cy="-1.6" r="1.2" fill="#ffe99f"/>
         </g>)}
@@ -393,7 +397,7 @@ function Ground({kind,p,sky}:{kind:Kind;p:ColorSet;sky:Sky}){
   </>
 }
 
-function Outing({kind,pair,sky}:{kind:Kind;pair:Pair;sky:Sky}){
+function Outing({kind,pair,sky,info}:{kind:Kind;pair:Pair;sky:Sky;info?:DayArt}){
   const school=kind==='school'
   const id='rail'+useId().replace(/[^a-z0-9_]/gi,'')
   if(kind==='travel') return <g className="drift far">
@@ -408,6 +412,7 @@ function Outing({kind,pair,sky}:{kind:Kind;pair:Pair;sky:Sky}){
       <rect x="222" y="25" width="111" height="47" rx="5" fill="#ffd998" stroke="none"/>
       <rect x="378" y="85" width="14" height="5" rx="2" fill="#ffd577"/>
     </g>
+    {info&&<TrainStamp info={info}/>}
     <defs><clipPath id={id}><rect x="196" y="1" width="159" height="75.8"/></clipPath></defs>
     <g clipPath={'url(#'+id+')'}><Riders pair={pair} x={277} feet={88.5} gap={49} scale={(pair.wa?.length || pair.wb?.length) ? .74 : .85}/></g>
     <path d="M214 76H341V84H214Z" fill={paper}/>

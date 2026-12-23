@@ -40,6 +40,14 @@
   .pp-season-planner :is(.meter-b, .bar, .plate .bar) { background: var(--pp-track); }
   .pp-season-planner .slot .count { color: var(--ink); }
   .pp-season-planner .cd.trip { background: var(--pp-shaded); }
+  /* The travel wallet, in glass too */
+  .pp-season-planner .pp-wallet { --foam: rgb(212 241 233 / .8); --edge: rgb(29 105 104 / .3); --receipt: rgb(255 249 235 / .8); --faint: #2b5453; --sunny: rgb(255 240 208 / .92); --stamp: #7a4c22; }
+  .pp-season-planner .pp-perforation::before, .pp-season-planner .pp-perforation::after { display: none; }
+  .pp-season-planner :is(.pp-list, .pp-views) { background: var(--card); border-radius: 18px; }
+  .pp-season-planner .pp-list { padding: 12px 10px 6px; } .pp-season-planner .pp-views { padding: 0 6px; border: 0; }
+  .pp-season-planner .pp-views [aria-pressed=true] { color: var(--deep); }
+  .pp-season-planner .pp-list .pp-row { background: var(--sunk); border: 0; }
+  .pp-season-planner .plate .pp-cat-bar { background: var(--sunk); border: 0; }
   /* Once you scroll, the stamp steps aside so it isn't a ghost behind the text */
   .pp-season-planner .pp-season__page > img + img { transition: opacity .25s; } .pp-season-planner.scrolled .pp-season__page > img + img { opacity: 0; }
 }
@@ -54,6 +62,7 @@
   .pp-season-planner .pp-season__page > img + img { top: calc(var(--pp-top) + 14px + (66 - var(--stamp-y, 66)) * var(--pp-stamp) / 450); right: auto; left: calc((100vw - 1240px) / 4 + 6px - var(--stamp-x, 66) * var(--pp-stamp) / 450); opacity: 1 !important; }
 }
 @media screen and (forced-colors: none) and (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) .pp-season-planner .pp-wallet { --foam: rgb(24 62 72 / .8); --edge: rgb(146 224 211 / .28); --receipt: rgb(58 53 64 / .8); --faint: #c9e4de; --sunny: rgb(86 66 46 / .92); --stamp: #ffe0a8; }
   :root:not([data-theme=light]) .pp-season-planner {
     --bg: rgb(24 37 56 / .66); --card: rgb(30 45 68 / .72); --sunk: rgb(42 60 88 / .62); --hl-soft: rgb(42 72 112 / .78); --line: rgb(190 212 240 / .2); --mute: #ccd7e5; --bad: #ffc9c2;
     --dawn: rgb(66 50 42 / .74); --sky: rgb(34 60 92 / .74); --dusk: rgb(52 46 88 / .76); --warn-bg: rgb(76 58 34 / .84); --bad-bg: rgb(90 37 35 / .88);
@@ -66,4 +75,5 @@
     --dawn: rgb(66 50 42 / .74); --sky: rgb(34 60 92 / .74); --dusk: rgb(52 46 88 / .76); --warn-bg: rgb(76 58 34 / .84); --bad-bg: rgb(90 37 35 / .88);
     --dawn-ink: #f8dcbd; --sky-ink: #cfe3f8; --dusk-ink: #e0d8fa; --warn: #f9d9a8; --hl-label: #dbeafa; --pp-track: rgb(200 220 245 / .18); --pp-shaded: rgb(163 200 240 / .2);
   }
+  :root[data-theme=dark] .pp-season-planner .pp-wallet { --foam: rgb(24 62 72 / .8); --edge: rgb(146 224 211 / .28); --receipt: rgb(58 53 64 / .8); --faint: #c9e4de; --sunny: rgb(86 66 46 / .92); --stamp: #ffe0a8; }
 }

@@ -1,0 +1,17 @@
+/* Keep the full sky visible above both travellers. Match the cabin SVG's height. */
+.bud-stage, .bud-stage.closet {
+  box-sizing:border-box;
+  height:208px;
+  padding:0 0 17px;
+  align-items:flex-end;
+}
+@media (min-height:650px) {
+  .drawer-in:has(.bud-stage.closet) { scroll-padding-top:222px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .pp-nook .window-flake { animation: window-flake 6s ease-in-out infinite alternate; }
+  @keyframes window-flake {
+    from { transform:translate(0,-4px); }
+    to { transform:translate(5px,7px); }
+  }
+}
