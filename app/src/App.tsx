@@ -1,3 +1,6 @@
+import './seasonal/integration/Planner.css'
+import { SeasonalBackdrop } from './seasonal/integration/SeasonalBackdrop'
+import { describe } from './seasonal/source/art.mjs'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type React from 'react'
 import { Scene, Nook, Postmark, SlotArt, KindArt, sceneFor, skyAt } from './art'
@@ -191,6 +194,13 @@ export default function App() {
   const [cheer, setCheer] = useState(false), ct = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), [allKeeps, setAllKeeps] = useState(false)
   const hop = () => { clearTimeout(ct.current); setCheer(true); ct.current = setTimeout(() => setCheer(false), 2400) }
   const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), [won, setWon] = useState<string | null>(null), [pmode, setPmode] = useState<'ideas' | 'prizes' | null>(null), [dressing, setDressing] = useState<'a' | 'b' | null>(null), [rack, setRack] = useState<Slot>('top'), [turner, setTurner] = useState<'a' | 'b' | null>(null), [callMe, setCallMe] = useState<string | null>(null), [gift, setGift] = useState<Backup | null>(null), [side, setSide] = useState<'same' | 'other' | null>(null), [strays, setStrays] = useState<'theirs' | 'mine'>('theirs'), [welcome, setWelcome] = useState(() => { try { return !localStorage.getItem(WELCOMED) } catch { return false } }), [mate, setMate] = useState<string | null>(null), [nick, setNick] = useState<string | null>(null), giftIn = useRef<HTMLInputElement>(null), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // Keep the next two months' paintings on the phone, so the background is there without a connection.
+  useEffect(() => {
+    const wait = setTimeout(() => {
+      const today = iso(new Date()), names = [...new Set(Array.from({ length: 61 }, (_, n) => describe(addD(today, n)).painting))]
+      navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ pictures: names.map(n => `./assets/seasons/${n}.webp`) })).catch(() => {})
+    }, 3000); return () => clearTimeout(wait)
+  }, [])
   useEffect(() => () => { clearTimeout(ft.current); setFalling(null); setWon(null) }, [ui.view])
   const [seen, setSeen] = useState(readSeen), [stepText, setStepText] = useState(''), [tagText, setTagText] = useState(''), [al, setAl] = useState<Alert>({ days: 0, at: '09:00' }), [tf, setTf] = useState('')
   const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
@@ -1356,7 +1366,8 @@ export default function App() {
   const main = view === 'day' ? dayView : view === 'cal' ? calView : view === 'ideas' ? ideasView : view === 'money' ? moneyView : view === 'play' ? playView : journalView
 
   return (
-    <div className="app">
+    <div className="app pp-season-planner" style={{ "--planner-head": headH + "px" } as React.CSSProperties}>
+      <SeasonalBackdrop date={monthNav && !sel.startsWith(ui.month) ? ui.month + '-15' : sel} />
       {masthead}
       <div style={{ height: headH }} aria-hidden="true" />
       <div className={wide ? 'panes' : 'one'}>

@@ -1,0 +1,35 @@
+/* Where the seasonal painting shows in the planner, between the header and the tabs.
+   Phones and an unfolded phone: a strip of its sky, with the day's stamp, above the plans, and its landscape after them.
+   Wide screens: the whole painting in a rail beside the two panels. */
+@media screen and (forced-colors: none) {
+  .pp-season-planner {
+    --pp-top: var(--planner-head, 160px);
+    --pp-bottom: calc(65px + env(safe-area-inset-bottom));
+    --pp-height: max(0px, 100svh - var(--pp-top) - var(--pp-bottom));
+    --pp-sky: clamp(112px, 34vw, 136px);
+    --pp-stamp: min(100vw, 400px);
+    --pp-paper: var(--bg);
+  }
+  @supports (color: color-mix(in srgb, black, white)) { .pp-season-planner { --pp-paper: color-mix(in srgb, var(--bg) 97%, transparent); } }
+  .pp-season-planner .pp-season__bleed { display: none; }
+  .pp-season-planner .pp-season__page { align-self: start; margin-top: var(--pp-top); width: 100%; height: var(--pp-height); max-height: none; aspect-ratio: auto; overflow: hidden; mask-image: none; }
+  .pp-season-planner .pp-season__page img { object-fit: cover; object-position: top center; }
+  /* The stamp and the little seasonal bits stay phone-sized however wide the sky gets */
+  .pp-season-planner .pp-season__page img + img { left: auto; right: 0; width: var(--pp-stamp); height: calc(var(--pp-stamp) * 20 / 9); object-fit: fill; }
+  .pp-season-planner .pp-season__page > img + img { top: calc(min(0, 78 - var(--stamp-y, 78)) * var(--pp-stamp) / 450); } /* the whole stamp shows, whichever day it is */
+  .pp-season-planner .pp-season__foot { display: block; position: absolute; inset: 0; mask-image: linear-gradient(transparent 42%, black 54%); }
+  .pp-season-planner .pp-season__foot img { object-position: bottom center; }
+  .pp-season-planner .pp-season__foot img + img { top: auto; bottom: 0; }
+  /* One sheet of paper over the picture */
+  .pp-season-planner > :is(.one, .panes) { box-sizing: border-box; flex: none; max-width: none; margin: var(--pp-sky) 0 calc(var(--pp-height) * .44 + var(--pp-bottom)); padding-bottom: 18px; border-radius: 24px; background-color: var(--pp-paper); }
+  .pp-season-planner > .one { padding-inline: max(12px, (100% - 616px) / 2); }
+}
+@media screen and (min-width: 1140px) and (min-aspect-ratio: 7/5) and (forced-colors: none) {
+  .pp-season-planner { --pp-rail: calc(var(--pp-height) * .45 + 24px); }
+  .pp-season-planner .pp-season__bleed { display: block; object-fit: fill; }
+  .pp-season-planner .pp-season__page { justify-self: start; width: auto; aspect-ratio: 9 / 20; height: max(0px, var(--pp-height) - 30px); margin-top: calc(var(--pp-top) + 15px); margin-left: max(17px, (100vw - 1240px - var(--pp-rail)) / 2 + 17px); border-radius: 18px; box-shadow: 0 3px 14px rgb(42 29 49 / .16); }
+  .pp-season-planner .pp-season__page > img + img { top: 0; left: 0; right: auto; width: 100%; height: 100%; }
+  .pp-season-planner .pp-season__foot { display: none; }
+  .pp-season-planner :is(.left, .right) { background-color: var(--pp-paper); box-shadow: 0 0 0 12px var(--pp-paper); border-radius: 12px; }
+  .pp-season-planner > .panes { max-width: 1240px; padding-bottom: 0; background: none; margin: 22px auto calc(22px + var(--pp-bottom)) max(var(--pp-rail), (100% - 1240px + var(--pp-rail)) / 2); width: calc(100% - var(--pp-rail)); }
+}

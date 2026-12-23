@@ -1,11 +1,11 @@
 /* Offline support: keeps every file of the app on the phone.
    Files come from the phone first and are refreshed in the background when online.
    A new version of this file (new CACHE name) is how an update reaches installed apps. */
-const CACHE = 'trip-planner-b889a126af';
+const CACHE = 'trip-planner-f8dfd62f74';
 const FILES = [
  "./index.html",
- "./assets/index-DB4tVZzZ.css",
- "./assets/index-D_nX5WAh.js",
+ "./assets/index-BvahD1Bo.js",
+ "./assets/index-DaTvDK75.css",
  "./fonts/barlow-400.woff2",
  "./fonts/barlow-500.woff2",
  "./fonts/barlow-600.woff2",
@@ -19,6 +19,21 @@ const FILES = [
  "./icons/maskable-512.png",
  "./manifest.webmanifest"
 ];
+/* Paintings live in a cache of their own that updates leave alone. The page asks for the ones coming up; others are kept once seen. */
+const PICTURES = 'planner-pictures-9761f5c158';
+const PICS = ["./assets/seasons/01.webp", "./assets/seasons/02.webp", "./assets/seasons/03.webp", "./assets/seasons/04.webp", "./assets/seasons/05.webp", "./assets/seasons/06.webp", "./assets/seasons/07.webp", "./assets/seasons/08.webp", "./assets/seasons/09.webp", "./assets/seasons/10.webp", "./assets/seasons/11.webp", "./assets/seasons/12.webp", "./assets/seasons/christmas.webp", "./assets/seasons/dragon.webp", "./assets/seasons/easter.webp", "./assets/seasons/halloween.webp", "./assets/seasons/lantern.webp", "./assets/seasons/lunar.webp", "./assets/seasons/midautumn.webp", "./assets/seasons/qixi.webp", "./assets/seasons/sparks.webp", "./assets/seasons/valentines.webp"];
+const isPicture = url => PICS.some(p => new URL(p, self.location).pathname === url.pathname);
+const picture = async req => {
+  const cache = await caches.open(PICTURES), have = await cache.match(req);
+  if (have) return have;
+  const res = await fetch(req);
+  if (res.ok) await cache.put(req, res.clone());
+  return res;
+};
+self.addEventListener('message', e => {
+  const want = Array.isArray(e.data && e.data.pictures) ? e.data.pictures.filter(p => PICS.includes(p)) : [];
+  if (want.length) e.waitUntil((async () => { for (const p of want) await picture(new Request(p)); })().catch(() => {}));  // offline: it asks again next time
+});
 
 self.addEventListener('install', e => {
   // cache: 'reload' skips the browser's short-term cache, so an update never stores an old copy.
@@ -27,7 +42,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k.startsWith('trip-planner-') && k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => (k.startsWith('trip-planner-') && k !== CACHE) || (k.startsWith('planner-pictures-') && k !== PICTURES)).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -36,6 +51,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (isPicture(url)) { e.respondWith(picture(req).catch(() => new Response('', { status: 503 }))); return; }
   const isPage = req.mode === 'navigate';
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
