@@ -318,7 +318,8 @@ export function takeIn(was: Data, theirs: Data, left: string[] = []) {
   const add = <T extends { id: string }>(x: T[], y: T[]) => { const n = new Map(y.map(z => [z.id, z])); return [...x.map(z => n.get(z.id) || z), ...y.filter(z => !x.some(q => q.id === z.id))] }
   const m = merge(mine, theirs, false).data, untouched = wrong || !mine.purse.a.prizes.length
   return { own, wrong, kept, data: { ...m, items: add(mine.items, theirs.items), trips: add(mine.trips, theirs.trips), labels: add(mine.labels, theirs.labels), bookings: add(mine.bookings, theirs.bookings), dayLabels: { ...mine.dayLabels, ...theirs.dayLabels }, done: { ...theirs.done, ...mine.done },
-    budgets: { ...theirs.budgets, ...mine.budgets }, names: { a: 'You', b: theirs.names.b }, buds: { a: untouched ? theirs.buds.a : mine.buds.a, b: theirs.buds.b }, apart: true as const, ...(theirs.mirror ? { mirror: true as const } : {}),
+    budgets: { ...theirs.budgets, ...mine.budgets }, names: { a: 'You', b: wrong || ['', 'partner', 'girlfriend'].includes(mine.names.b.trim().toLowerCase()) ? theirs.names.b : mine.names.b }, // a nickname already given here stays
+    buds: { a: untouched ? theirs.buds.a : mine.buds.a, b: theirs.buds.b }, apart: true as const, ...(theirs.mirror ? { mirror: true as const } : {}),
     purse: { a: { ...m.purse.a, wear: untouched ? theirs.purse.a.wear : mine.purse.a.wear }, b: { ...m.purse.b, wear: theirs.purse.b.wear } } } as Data }
 }
 

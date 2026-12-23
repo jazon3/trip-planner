@@ -194,7 +194,7 @@ export default function App() {
   }, [])
   const [cheer, setCheer] = useState(false), ct = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), [allKeeps, setAllKeeps] = useState(false)
   const hop = () => { clearTimeout(ct.current); setCheer(true); ct.current = setTimeout(() => setCheer(false), 2400) }
-  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), [won, setWon] = useState<string | null>(null), [pmode, setPmode] = useState<'ideas' | 'prizes' | null>(null), [dressing, setDressing] = useState<'a' | 'b' | null>(null), [rack, setRack] = useState<Slot>('top'), [turner, setTurner] = useState<'a' | 'b' | null>(null), [callMe, setCallMe] = useState<string | null>(null), [gift, setGift] = useState<Backup | null>(null), [side, setSide] = useState<'same' | 'other' | null>(null), [strays, setStrays] = useState<'theirs' | 'mine'>('theirs'), [welcome, setWelcome] = useState(() => { try { return !localStorage.getItem(WELCOMED) } catch { return false } }), [mate, setMate] = useState<string | null>(null), giftIn = useRef<HTMLInputElement>(null), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [falling, setFalling] = useState<Item | null>(null), [lastCap, setLastCap] = useState(''), [capL, setCapL] = useState('all'), [won, setWon] = useState<string | null>(null), [pmode, setPmode] = useState<'ideas' | 'prizes' | null>(null), [dressing, setDressing] = useState<'a' | 'b' | null>(null), [rack, setRack] = useState<Slot>('top'), [turner, setTurner] = useState<'a' | 'b' | null>(null), [callMe, setCallMe] = useState<string | null>(null), [gift, setGift] = useState<Backup | null>(null), [side, setSide] = useState<'same' | 'other' | null>(null), [strays, setStrays] = useState<'theirs' | 'mine'>('theirs'), [welcome, setWelcome] = useState(() => { try { return !localStorage.getItem(WELCOMED) } catch { return false } }), [mate, setMate] = useState<string | null>(null), [nick, setNick] = useState<string | null>(null), giftIn = useRef<HTMLInputElement>(null), ft = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => { clearTimeout(ft.current); setFalling(null); setWon(null) }, [ui.view])
   const [seen, setSeen] = useState(readSeen), [stepText, setStepText] = useState(''), [tagText, setTagText] = useState(''), [al, setAl] = useState<Alert>({ days: 0, at: '09:00' }), [tf, setTf] = useState('')
   const [iq, setIq] = useState(''), [il, setIl] = useState('all'), [inew, setInew] = useState('')
@@ -507,12 +507,12 @@ export default function App() {
   // Android only lets apps share certain kinds of file, and plain text is one of them.
   const sendMine = async () => {
     say('Getting your entries ready…')
-    await deliver(new File([await makeBackup(sharedPart(s, me))], `planner-entries-${today}.txt`, { type: 'text/plain' }), 'Planner entries', 'Sent. They add it from More in their app.', 'File saved to your downloads. Send it in any chat.')
+    await deliver(new File([await makeBackup({ ...sharedPart(s, me), names: { ...s.names, [them]: 'Partner' } })], `planner-entries-${today}.txt`, { type: 'text/plain' }), 'Planner entries', 'Sent. They add it from More in their app.', 'File saved to your downloads. Send it in any chat.')
   }
   // Their own copy of the app: a file with the trips you share, their buddy, points and outfits. Nothing about your own days.
   const saveGift = async () => {
-    say('Getting it ready…'); const name = who(them).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'them'
-    await deliver(new File([await makeBackup(partnerCopy(s, me, callMe ?? (isYou(who(me)) ? '' : who(me))), onlyMine(s, me))], `planner-for-${name}-${today}.json`, { type: 'application/json' }), 'Planner copy', 'Sent. They open it with Restore backup.', 'Saved to your downloads. Send it to them in any chat.')
+    say('Getting it ready…') // the file isn't named after them: they'd see the nickname
+    await deliver(new File([await makeBackup(partnerCopy(s, me, callMe ?? (isYou(who(me)) ? '' : who(me))), onlyMine(s, me))], `planner-copy-${today}.json`, { type: 'application/json' }), 'Planner copy', 'Sent. They open it with Restore backup.', 'Saved to your downloads. Send it to them in any chat.')
   }
   const applyGift = async () => {
     if (!gift) return; const { data } = takeIn(s, gift.data, gift.left), failed = await storePhotos(gift.photos, Object.keys(gift.photos))
@@ -814,8 +814,8 @@ export default function App() {
       <div className="settings">
         <h2 className="plain">Names and exchange rates</h2>
         <div className="two">
-          <label>{me === 'a' ? 'Your name' : 'Their name'}<input value={s.names.a} onChange={e => up({ names: { ...s.names, a: e.target.value } })} /></label>
-          <label>{me === 'b' ? 'Your name' : 'Their name'}<input value={s.names.b} onChange={e => up({ names: { ...s.names, b: e.target.value } })} /></label>
+          <label>{me === 'a' ? 'Your name' : 'Their nickname'}<input value={s.names.a} onChange={e => up({ names: { ...s.names, a: e.target.value } })} /></label>
+          <label>{me === 'b' ? 'Your name' : 'Their nickname'}<input value={s.names.b} onChange={e => up({ names: { ...s.names, b: e.target.value } })} /></label>
           <label>RMB for 1 US dollar<input inputMode="decimal" value={s.rateStr} onChange={e => { const n = parseFloat(e.target.value); up({ rateStr: e.target.value, rate: n > 0 ? n : s.rate }) }} /></label>
           <label>HK dollars for 1 US dollar<input inputMode="decimal" value={s.hkdStr} onChange={e => { const n = parseFloat(e.target.value); up({ hkdStr: e.target.value, hkd: n > 0 ? n : s.hkd }) }} /></label>
           <label>Macau patacas for 1 US dollar<input inputMode="decimal" value={s.mopStr} onChange={e => { const n = parseFloat(e.target.value); up({ mopStr: e.target.value, mop: n > 0 ? n : s.mop }) }} /></label>
@@ -1038,6 +1038,9 @@ export default function App() {
     </div>
   }
 
+  // What this phone calls the other person. It stays on this phone. A bare "you" isn't saved, because "You" is whoever holds the phone.
+  const saveNick = (v: string) => { setNick(v); if (v.trim().toLowerCase() !== 'you') up({ names: { ...s.names, [them]: v } }) }
+  const nickField = <label className="field nick">Nickname<input value={nick ?? s.names[them]} placeholder="Partner" maxLength={24} autoComplete="off" enterKeyHint="done" onChange={e => saveNick(e.target.value)} onBlur={() => setNick(null)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} /><span className="mute small">Only you see this. On their own phone they’re “You”.</span></label>
   const drawerBody = () => {
     if (!sheet) return null
     if (sheet.t === 'add') { const match = lid ? bank.filter(b => b.label === lid) : [], rest = lid ? bank.filter(b => b.label !== lid) : bank; return <>
@@ -1103,6 +1106,7 @@ export default function App() {
     if (sheet.t === 'buds') return <>
       <div className="bud-stage sky-day">{(duo ? AB : [me]).map(w => <button key={w} aria-label={`${who(w)}: ${BUDDIES[kindOf(w)].name}`} onClick={hop}><Buddy kind={kindOf(w)} who={w} size={104} wear={s.purse[w].wear} mood={cheer ? 'dance' : 'idle'} /></button>)}</div>
       {(duo ? [me, them] : [me]).map(w => <div key={w} className="bud-pick" role="group" aria-label={`Buddy for ${who(w)}`}><p className="pen">{who(w)}{w !== me && <span className="mute small"> joins on trip days</span>}</p>
+        {w !== me && nickField}
         <div>{(Object.keys(BUDDIES) as BuddyKind[]).map(k => <button key={k} aria-pressed={kindOf(w) === k} onClick={() => { up({ buds: { ...s.buds, [w]: k } }); hop() }}><Buddy kind={k} who={w} size={44} head /><span>{BUDDIES[k].name}</span></button>)}</div></div>)}
       <div className="two"><button className="btn" onClick={() => setSheet({ t: 'wins' })}>Dress them up</button><button className="btn primary" onClick={() => setSheet(null)}>Done</button></div>
     </>
@@ -1234,7 +1238,7 @@ export default function App() {
       <button className="btn primary full" onClick={saveEdit}>Save</button>
     </>
     if (sheet.t === 'more') return <>
-      <button className="btn full bud-more" onClick={() => setSheet({ t: 'buds' })}>{face(me, 30)}{duo && face(them, 30)}{duo ? 'Choose your buddies' : 'Choose your buddy'}</button>
+      <button className="btn full bud-more" onClick={() => setSheet({ t: 'buds' })}>{face(me, 30)}{duo && face(them, 30)}{duo ? 'Buddies and nickname' : 'Choose your buddy'}</button>
       <div className="more-group">
         <h3 className="date-h">Two phones</h3>
         <button className="btn full" onClick={() => { setSide(null); setCallMe(null); setStrays('theirs'); setSheet({ t: 'whose', here: true }) }}>{face(me, 28)}Whose phone is this?</button>
